@@ -1,0 +1,11 @@
+{
+  "recipe": "mysql-to-tdsql-pg",
+  "target": "TDSQL PG",
+  "scope": ["object", "application"],
+  "strategy": "Map MySQL constructs to PL/pgSQL per Section E; escalate MySQL-specific features to red.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [],
+  "items": [{"path":"db/proc_settle.sql","language":"sql","obj_type":"procedure","scope":"object","level":"green","change":"drop DELIMITER; drop @ from vars; IFNULL→COALESCE; DATE_FORMAT→to_char; GROUP_CONCAT→string_agg; backticks→double quotes; ON DUPLICATE KEY UPDATE→ON CONFLICT DO UPDATE","rationale":"MySQL → PL/pgSQL mapping","risk":"med","est_lines":18,"depends_on":[],"notes":""}],
+  "risks": [{"severity":"med","level":"red","scope":"object","point":"fn_calc with side effects (writes a log table)","min_human_step":"Convert to a procedure; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"psql $TMB_TARGET_DSN -f db/_all.sql","test":"psql $TMB_TARGET_DSN -f db/_parity_samples.sql","rounds":3}
+}

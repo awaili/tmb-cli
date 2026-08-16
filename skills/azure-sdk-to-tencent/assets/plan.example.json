@@ -1,0 +1,11 @@
+{
+  "recipe": "azure-sdk-to-tencent",
+  "target": "Tencent Cloud SDK + TencentDB",
+  "scope": ["application"],
+  "strategy": "Switch deps + connection config first, then rewrite calls per file; zero residual Azure SDK.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [{"file":"pom.xml","change":"remove azure-storage-blob; add com.qcloud:cos_api; mssql-jdbc → org.postgresql:postgresql","rationale":"SDK + DB driver switch","risk":"med"},{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<host>:<port>/db; driver → org.postgresql.Driver","rationale":"DB retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}],
+  "items": [{"path":"src/main/java/com/x/BlobUploader.java","language":"java","obj_type":"file","scope":"application","level":"green","change":"com.azure.storage.blob.BlobServiceClient → COSClient; putObject/getObject; region ap-guangzhou; SecretId/SecretKey","rationale":"Blob Storage → COS","risk":"low","est_lines":18,"depends_on":["pom.xml",".env"],"notes":""}],
+  "risks": [{"severity":"high","level":"red","scope":"application","point":"Cosmos DB client in CartRepository (→ TcaplusDB)","min_human_step":"Review data model; map to TcaplusDB or Redis; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"mvn -q compile","test":"mvn test","rounds":3}
+}

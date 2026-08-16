@@ -1,0 +1,11 @@
+{
+  "recipe": "onprem-to-tencent",
+  "target": "Tencent Cloud managed services + TencentDB",
+  "scope": ["application"],
+  "strategy": "Retarget connection config to managed services in build_changes; swap to COS SDK where needed; keep other client libs.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<tdsql-pg-host>:<port>/db; redis host → TencentDB for Redis host; kafka bootstrap → CKafka endpoints + SASL","rationale":"managed-service retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}],
+  "items": [{"path":"src/main/java/com/x/FileStore.java","language":"java","obj_type":"file","scope":"application","level":"green","change":"self-hosted NFS/file client → COS COSClient; putObject/getObject; region ap-guangzhou","rationale":"object store → COS SDK swap","risk":"med","est_lines":22,"depends_on":[".env"],"notes":""},{"path":"src/main/java/com/x/Repo.java","language":"java","obj_type":"file","scope":"application","level":"blue","change":"Keep JDBC client; only connection URL/creds change (in application.yml)","rationale":"client lib unchanged","risk":"low","est_lines":0,"depends_on":["src/main/resources/application.yml"],"notes":""}],
+  "risks": [{"severity":"med","level":"red","scope":"application","point":"self-hosted Kafka custom interceptor not supported by CKafka","min_human_step":"Redesign or keep interceptor logic in-app; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"mvn -q compile","test":"mvn test","rounds":2}
+}

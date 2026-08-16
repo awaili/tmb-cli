@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""tmb — Tencent Cloud migration CLI launcher."""
+import os, sys
+# realpath (not abspath) so a symlinked launcher (e.g. ~/.local/bin/tmb -> .../bin/tmb)
+# still resolves sys.path to the real source tree.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from tmb.cli import main
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

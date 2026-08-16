@@ -1,0 +1,57 @@
+{
+  "recipe": "oracle-to-tdsql-pg-ora",
+  "target": "TDSQL PG Oracle-compatibility mode",
+  "scope": ["object", "application"],
+  "strategy": "Provision Oracle-mode target DB first, then compile objects verbatim where compatible, converting only the few incompatible items.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [
+    {
+      "file": "db/00_provision.sql",
+      "change": "CREATE DATABASE target_db SQL MODE 'oracle';",
+      "rationale": "Oracle-compatibility mode prerequisite (immutable after creation)",
+      "risk": "low"
+    }
+  ],
+  "items": [
+    {
+      "path": "db/pkg_billing.pkb",
+      "language": "sql",
+      "obj_type": "package_body",
+      "scope": "object",
+      "level": "blue",
+      "change": "Keep verbatim; verify DBMS_OUTPUT behavior",
+      "rationale": "TDSQL PG Oracle-compat supports PACKAGE/DBMS_OUTPUT",
+      "risk": "low",
+      "est_lines": 0,
+      "depends_on": ["db/00_provision.sql"],
+      "notes": "Target DB requires SQL MODE 'oracle'"
+    },
+    {
+      "path": "db/proc_settle.sql",
+      "language": "sql",
+      "obj_type": "procedure",
+      "scope": "object",
+      "level": "green",
+      "change": "Drop NATIONAL character-set declaration on v_amount; adjust one reserved word",
+      "rationale": "Minor Oracle-compat incompatibility",
+      "risk": "low",
+      "est_lines": 3,
+      "depends_on": ["db/00_provision.sql"],
+      "notes": ""
+    }
+  ],
+  "risks": [
+    {
+      "severity": "high",
+      "level": "red",
+      "scope": "object",
+      "point": "UTL_FILE file-write in pkg_report",
+      "min_human_step": "Replace with plpython3u or an external file service; tmb preserves the original and marks tmb-uncertain"
+    }
+  ],
+  "heal": {
+    "build": "psql -d postgres -f db/00_provision.sql && psql $TMB_TARGET_DSN -f db/_all.sql",
+    "test": "psql $TMB_TARGET_DSN -f db/_parity_samples.sql",
+    "rounds": 3
+  }
+}

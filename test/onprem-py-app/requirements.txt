@@ -1,0 +1,7 @@
+sqlalchemy
+pymysql
+kafka-python
+redis
+elasticsearch
+celery
+minio

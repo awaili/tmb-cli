@@ -1,0 +1,11 @@
+{
+  "recipe": "mysql-to-tencentdb-mysql",
+  "target": "TencentDB for MySQL",
+  "scope": ["object", "application"],
+  "strategy": "Keep verbatim; fix only SQL_MODE/reserved-word/charset; flag shard-key constraints red.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [{"file":"db/00_set_mode.sql","change":"SET sql_mode = ...; align charset to utf8mb4","rationale":"SQL_MODE/charset alignment","risk":"low"}],
+  "items": [{"path":"db/proc_settle.sql","language":"sql","obj_type":"procedure","scope":"object","level":"blue","change":"Keep verbatim; verify on TencentDB for MySQL","rationale":"Same dialect","risk":"low","est_lines":0,"depends_on":["db/00_set_mode.sql"],"notes":""}],
+  "risks": [{"severity":"med","level":"red","scope":"object","point":"auto-increment on a TDSQL shard-key table","min_human_step":"Redesign distribution key; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"mysql $TMB_TARGET_DSN < db/_all.sql","test":"mysql $TMB_TARGET_DSN < db/_parity_samples.sql","rounds":2}
+}

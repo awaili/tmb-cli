@@ -1,0 +1,11 @@
+{
+  "recipe": "aliyun-sdk-to-tencent",
+  "target": "Tencent Cloud SDK + TencentDB",
+  "scope": ["application"],
+  "strategy": "Switch deps + connection config first, then rewrite calls per file; zero residual Alibaba SDK.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [{"file":"requirements.txt","change":"remove oss2/aliyun-python-sdk-core; add cos-python-sdk-v5 + tencentcloud-sdk-python-cdb","rationale":"SDK switch","risk":"med"},{"file":"src/config.py","change":"oss endpoint/region cn-hangzhou → COS endpoint/region ap-guangzhou; credentials → SecretId/SecretKey","rationale":"retarget","risk":"low"}],
+  "items": [{"path":"src/uploader.py","language":"python","obj_type":"file","scope":"application","level":"green","change":"oss2.Bucket → CosS3Client; put_object/get_object; region ap-guangzhou; SecretId/SecretKey","rationale":"OSS → COS","risk":"low","est_lines":14,"depends_on":["requirements.txt","src/config.py"],"notes":""}],
+  "risks": [{"severity":"high","level":"red","scope":"application","point":"FC handler in handler.py (→ SCF)","min_human_step":"Rewrite SCF handler/event signature; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"python -m compileall -q .","test":"pytest -q","rounds":3}
+}

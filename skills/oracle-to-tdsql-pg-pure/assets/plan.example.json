@@ -1,0 +1,43 @@
+{
+  "recipe": "oracle-to-tdsql-pg-pure",
+  "target": "TDSQL PG PostgreSQL mode / community PG",
+  "scope": ["object", "application"],
+  "strategy": "Unpack PACKAGEs into schemas, map types/functions to PL/pgSQL, replace DBMS_OUTPUT; escalate autonomous-tx and UTL_* to red.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [
+    { "file": "db/00_schema.sql", "change": "CREATE SCHEMA billing; package variables -> billing.pkg_state table", "rationale": "PACKAGE split + state store", "risk": "med" }
+  ],
+  "items": [
+    {
+      "path": "db/pkg_billing.pkb",
+      "language": "sql",
+      "obj_type": "package_body",
+      "scope": "object",
+      "level": "green",
+      "change": "Split into billing schema procs; NUMBER->numeric; NVL->COALESCE; SYSDATE->now(); DBMS_OUTPUT.PUT_LINE->RAISE NOTICE",
+      "rationale": "Strict PL/pgSQL mapping (Section B)",
+      "risk": "med",
+      "est_lines": 40,
+      "depends_on": ["db/00_schema.sql"],
+      "notes": ""
+    },
+    {
+      "path": "db/proc_settle.sql",
+      "language": "sql",
+      "obj_type": "procedure",
+      "scope": "object",
+      "level": "green",
+      "change": "DATE->timestamp(0); ROWNUM->ROW_NUMBER() OVER (...); explicit ::cast",
+      "rationale": "Type + function mapping",
+      "risk": "low",
+      "est_lines": 8,
+      "depends_on": ["db/00_schema.sql"],
+      "notes": ""
+    }
+  ],
+  "risks": [
+    { "severity": "high", "level": "red", "scope": "object", "point": "PRAGMA AUTONOMOUS_TRANSACTION in proc_audit", "min_human_step": "Use dblink self-connection to simulate; tmb preserves + tmb-uncertain" },
+    { "severity": "high", "level": "red", "scope": "object", "point": "UTL_FILE write in proc_export", "min_human_step": "Move to plpython3u or external file service" }
+  ],
+  "heal": { "build": "psql $TMB_TARGET_DSN -f db/00_schema.sql && psql $TMB_TARGET_DSN -f db/_all.sql", "test": "psql $TMB_TARGET_DSN -f db/_parity_samples.sql", "rounds": 3 }
+}

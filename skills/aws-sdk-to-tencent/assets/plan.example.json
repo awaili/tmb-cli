@@ -1,0 +1,11 @@
+{
+  "recipe": "aws-sdk-to-tencent",
+  "target": "Tencent Cloud SDK + TencentDB",
+  "scope": ["application"],
+  "strategy": "Switch deps + connection config first, then rewrite calls per file; zero residual AWS SDK.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [{"file":"pom.xml","change":"remove aws-java-sdk-s3; add com.qcloud:cos_api; ojdbc → org.postgresql:postgresql","rationale":"SDK + DB driver switch","risk":"med"},{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<host>:<port>/db; driver → org.postgresql.Driver; dialect → PostgreSQLDialect","rationale":"DB retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}],
+  "items": [{"path":"src/main/java/com/x/S3Uploader.java","language":"java","obj_type":"file","scope":"application","level":"green","change":"AmazonS3 → COSClient; putObject/getObject; region ap-guangzhou; SecretId/SecretKey","rationale":"S3 → COS","risk":"low","est_lines":18,"depends_on":["pom.xml",".env"],"notes":""}],
+  "risks": [{"severity":"high","level":"red","scope":"application","point":"DynamoDB client in UserRepository (→ TcaplusDB)","min_human_step":"Review data model; map to TcaplusDB or Redis; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"mvn -q compile","test":"mvn test","rounds":3}
+}

@@ -1,0 +1,11 @@
+{
+  "recipe": "sql-modernize-tencent",
+  "target": "same TencentDB dialect",
+  "scope": ["object", "application"],
+  "strategy": "Set-based refactors + exception handling + bound dynamic SQL; preserve behavior.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [],
+  "items": [{"path":"db/proc_settle.sql","language":"sql","obj_type":"procedure","scope":"object","level":"green","change":"row-by-row cursor loop → single UPDATE ... WHERE; add EXCEPTION WHEN OTHERS; dynamic SQL → format()+USING","rationale":"Section F modernization","risk":"med","est_lines":20,"depends_on":[],"notes":"verify behavior parity"}],
+  "risks": [{"severity":"med","level":"red","scope":"object","point":"cursor loop sends notifications per row (side effect)","min_human_step":"Keep loop; add batched notification; tmb preserves + tmb-uncertain"}],
+  "heal": {"build":"psql $TMB_TARGET_DSN -f db/_all.sql","test":"psql $TMB_TARGET_DSN -f db/_parity_samples.sql","rounds":2}
+}

@@ -1,0 +1,183 @@
+# tmb — Tencent Cloud migration CLI
+
+A local CLI that calls an LLM to migrate **application code (Java / Python / C++)** and **SQL / stored procedures** onto **Tencent Cloud**: code → Tencent Cloud SDK + TencentDB, SQL → TDSQL for PostgreSQL (formerly TBase) / TDSQL-C / TencentDB for MySQL.
+
+The engine speaks the OpenAI Chat Completions protocol (`/v1/chat/completions` + `Authorization: Bearer`), so it works against **any OpenAI-compatible gateway**. Two backends ship as presets:
+
+- **Tencent Cloud TokenHub** (`tmb config use tokenhub`) — Tencent's official OpenAI-compatible LLM platform (混元 / DeepSeek / Kimi / GLM / Qwen / MiniMax). Zero local setup; just an API Key. The recommended backend for most users.
+- **Local Ollama-gateway** (`tmb config use local`) — default; front-ends cloud models on this box.
+
+## Architecture
+
+```
+tmb-cli/
+  prompts/      # shared engine — six phase prompts (00–06) + system prompt
+  domains/      # shared knowledge — source→target mapping tables (sql/java/python/cpp)
+  skills/       # recipe skills — one SKILL.md per migration recipe (the invocation unit)
+  tools/        # build tooling — gen_skills.py generates 11 of the 13 skills
+  tmb/          # CLI code (engine: LLM client, phase orchestration, skill loader, inventory)
+```
+
+Three layers, no duplication:
+- **Engine** (`prompts/00–06`): the Assess → Plan → Transform → Heal → Report pipeline. Shared by every skill.
+- **Knowledge** (`domains/`): the mapping tables and Tencent Cloud SDK usage references. Referenced by skills via `domain_guide`.
+- **Skills** (`skills/<id>/SKILL.md`): thin recipe manifests (target, intensity, scope, red-flag summary). The unit a user invokes.
+
+## How a run composes
+
+```
+system  = prompts/00-system.md
+user    = prompts/0N-<phase>.md   with {{DOMAIN_GUIDE}} ← domains/<x>.md (from the skill)
+                                       {{FACTS}} ← local inventory / file content
+                                       {{CHANGE_SPEC}} ← plan.json
+```
+
+The CLI loads the skill's `domain_guide` frontmatter, injects the matching domain guide(s) per file language, and drives the four-phase loop producing the three deliverables (`overview.md`, `plan.json`+`plan.md`, `test-plan.md`) plus an execution `report.md` under `.tmb/out/<job>/`.
+
+## Blue / Green / Red grading
+
+Mirrors Tencent's migration-tool compatibility report:
+- 🔵 Blue: fully compatible; no change.
+- 🟢 Green: auto-converted by tmb.
+- 🔴 Red: manual; preserved verbatim + `tmb-uncertain`; never force-converted.
+
+## Install
+
+Zero external dependencies (Python 3.8+ stdlib only). Either run in place:
+
+```
+./bin/tmb --help
+python3 -m tmb --help
+```
+
+or install:
+
+```
+pip install -e .
+tmb --help
+```
+
+Config lives in `~/.tmb/config.json`; env overrides `TMB_ENDPOINT`, `TMB_MODEL`, `TMB_API_KEY`.
+Default backend: local Ollama-gateway `http://127.0.0.1:11434/v1`, model `glm-5.2:cloud`.
+
+### LLM backend — Tencent Cloud TokenHub (recommended)
+
+TokenHub is Tencent Cloud's OpenAI-compatible LLM platform — same `/v1/chat/completions` +
+`Bearer` auth as the local gateway, so the engine needs no code change. Get an API Key at
+<https://console.cloud.tencent.com/tokenhub/apikey>, then:
+
+```
+tmb config use tokenhub              # Guangzhou (CN mainland)
+# or:  tmb config use tokenhub-intl  # Singapore (global)
+tmb config set api_key <your-TokenHub-API-Key>
+tmb models                           # lists available model ids
+```
+
+`use` only switches `endpoint` + `model` and **preserves your `api_key`**, so you can flip
+between `local` and `tokenhub` without re-entering credentials. Available model ids on
+TokenHub (short ids, no `:cloud` suffix): `glm-5.3`, `deepseek-v4-pro`, `deepseek-v4-flash`,
+`kimi-k3`, `qwen3.5-plus`, `minimax-m3`, `hy3` — set with `tmb config set model <id>`.
+
+> `--agent` mode uses OpenAI tool-calling, which TokenHub supports at the protocol level but
+> **varies by model** (some models ignore `tools`). For the agentic fix loop prefer
+> `deepseek-v4-pro` / `kimi-k3` / `qwen3.5-plus` / `glm-5.3`; plain `tmb run` (non-agent)
+> works with any model. The engine calls non-streaming (`stream: false`), so TokenHub's
+> mid-stream SSE error frames don't affect it.
+
+## CLI surface
+
+```
+tmb models                              list gateway models
+tmb skills list                         list installed skills (from skills/*/SKILL.md)
+tmb skills show <id>                    show a skill's manifest
+tmb assess  [PATH] -r <skill> [-o DIR]  produce overview.md
+tmb plan    [PATH] -r <skill> [-o DIR]  produce plan.json + plan.md + test-plan.md (runs assess if needed)
+tmb transform [PATH] [--plan F|--job TS] [--apply] [--heal-rounds N] [--build CMD] [--test CMD]
+                                        apply plan.json -> out/ (or --apply to source)
+tmb run     [PATH] -r <skill> [flags]   assess + plan + transform + report in one shot
+tmb resume  [--job TS] [--max-steps N]  resume an agentic fix loop from its saved transcript
+tmb report  [--job TS]                  (re)generate execution report
+tmb restore [--job TS]                  restore source from a job's backup (--apply jobs only)
+tmb config  get|set|use <k> <v>         endpoint / model / api_key; `use <preset>` switches backend (local | tokenhub | tokenhub-intl)
+```
+
+`-r/--recipe` accepts a skill id (e.g. `oracle-to-tdsql-pg-ora`, `aws-sdk-to-tencent`).
+`transform`/`run` flags: `--apply` (write back to source, prompts unless `--yes`),
+`--heal-rounds N` (narrow self-heal), `--agent` (tool-use agentic fix loop),
+`--max-steps N`, `--build CMD`, `--test CMD`.
+
+A run produces, under `.tmb/out/<job>/` (or `-o`): `overview.md`, `plan.json` + `plan.md`,
+`test-plan.md`, `transform.json`, `report.md`, the migrated tree in `out/`, and (with
+`--agent`) `agent_transcript.json`.
+
+## Harness (agentic) mode
+
+`tmb ... --agent` turns the fix phase into a real tool-use agent loop. The model is given
+tools — `read_file`, `write_file`, `list_dir`, `grep`, `run_build`, `run_verify`, `read_plan`,
+and `spawn_subagent` (`tmb/tools.py`) — and drives observe → act → observe until `run_verify`
+(and `run_build`/`run_test` if configured) pass, then stops. Rules: never revert Tencent
+targets back to the source SDK/dialect; for unfixable points add a `tmb-uncertain` comment
+and move on. The loop is capped by `--max-steps` and its transcript is checkpointed to
+`agent_transcript.json`, so `tmb resume --job <ts>` continues a paused/`max-steps`-hit run.
+All four local-gateway models (qwen3.5 / kimi-k3 / deepseek-v4-pro / glm-5.2 `:cloud`) support
+`tools`+`thinking`. On TokenHub, tool-calling is model-dependent — see the TokenHub note above.
+
+### Sub-agents
+
+- **Agentic delegation**: in `--agent` mode the model can call `spawn_subagent(task)` to
+  spawn a depth-limited child agent (depth 1 — children cannot spawn further) that runs its
+  own tool loop on an isolated subtask (e.g. "fix all compile errors in the persistence
+  layer") and returns its summary to the parent. The child shares the same `out/` tree and
+  tools. Implemented in `tmb/tools.py` + `tmb/agent.py`.
+- **Pipeline fan-out**: `--jobs N` parallelizes the per-file transform across N workers
+  (each an independent LLM call writing to a distinct path). Default 1 (sequential).
+
+### Memory + compression
+
+The agent's working memory is its message list; tool results (file contents, build logs,
+grep) accumulate. Before each step, if the estimated token count exceeds `--mem-threshold`
+(default 32000; `0` disables), older complete turns are LLM-summarized into one compact
+"compacted memory" block; the system prompt, the original goal, and the most recent turns
+(`--mem-keep` tokens) are kept verbatim. Compression works on whole turns, so
+tool_call/tool_result pairs are never split (`tmb/memory.py`). Each compression is logged to
+`agent_memory.json`; the live (possibly compacted) transcript is in `agent_transcript.json`,
+so `tmb resume` rehydrates from the compacted state and continues.
+
+## Safety
+
+## Safety
+
+- Default writes to `.tmb/out/<job>/out/` (a full mirror with transforms applied); `--apply` copies changed files back to source after backing up to `.tmb/backup/<ts>/`, prompting unless `--yes`. `tmb restore --job <ts>` rolls back.
+- In `--agent` mode, `write_file` writes only to `out/` (never source directly); `run_build` executes the given shell command in `out/` — review the command before running untrusted builds.
+- Residual source-SDK scan is a hard gate (the skill's `scripts/verify.py`): for code skills the output must contain zero `boto3`/`aws-sdk`/`oss2`/`aliyun-sdk`/`google-cloud`/`azure-sdk`/`oracle.jdbc`/`cx_Oracle`/`oracledb` references; for SQL skills it runs `sqlfluff`/`pglast`/`psql` checks. CLI exits 2 on gate failure.
+- Red items preserved + `tmb-uncertain`; never force-converted.
+
+## Adding a migration capability
+
+`mkdir skills/<new-id>/{references,scripts,assets}` + `SKILL.md` — no code change. See `skills/README.md`.
+
+## Test suite
+
+Two layers, both offline-friendly:
+
+- **Unit suite** (`test/unit/`, 117 tests, `pytest`) — fast and deterministic, no LLM needed.
+  Covers every engine module (`config`, `prompts`, `skills`, `inventory`, `fsutil`, `plan`,
+  `transform`, `memory`, `agent`, `cli`) plus a threaded **fake OpenAI-compatible gateway**
+  that drives the real `bin/tmb` binary through a full `run` — assess → plan → transform →
+  verify → report → restore — with canned per-phase replies. All LLM calls are mocked or
+  scripted; the only subprocesses are the CLI itself and the skills' `verify.py`.
+- **E2E harness** (`test/run_tests.py`) — 23 before-migration demo projects covering every
+  source cloud (AWS/Azure/GCP/Alibaba) × language (Java/Python/C++) and every SQL dialect
+  (Oracle/T-SQL/MySQL), plus on-prem re-platforming demos (`onprem-py-app` MySQL/Redis/Kafka/
+  ES/Celery/MinIO, `onprem-java-kafka` → CKafka, `onprem-py-mq` RabbitMQ/MongoDB). Runs
+  `tmb run` against the real gateway on each (concurrently) and asserts deliverables, plan
+  recipe, the verify gate, and source-marker-gone / target-marker-present in `out/`.
+
+```
+python3 -m pytest                      # 117/117 expected; no gateway required
+python3 test/run_tests.py              # 23/23 expected; set TMB_TEST_WORKERS=N to tune concurrency
+```
+
+Run results (real gateway): **23/23 passed** — every demo's `out/` is free of source SDK/dialect
+markers and contains the Tencent target (COS / TDSQL-PG / PL/pgSQL / CKafka / TDMQ). Job
+outputs land in `test/.jobs/` (gitignored).

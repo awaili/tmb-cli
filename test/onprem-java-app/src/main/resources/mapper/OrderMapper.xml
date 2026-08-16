@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.x.OrderMapper">
+  <select id="findRecent" resultType="map">
+    SELECT id, NVL(name, '') AS name, SYSDATE AS now
+    FROM orders WHERE created &gt;= #{since}
+  </select>
+</mapper>

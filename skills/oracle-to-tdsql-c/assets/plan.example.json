@@ -1,0 +1,11 @@
+{
+  "recipe": "oracle-to-tdsql-c",
+  "target": "TDSQL-C PostgreSQL",
+  "scope": ["object", "application"],
+  "strategy": "Strict PL/pgSQL mapping (Section B), fixed to TDSQL-C target.",
+  "order": ["deps", "source", "tests"],
+  "build_changes": [{"file":"db/00_schema.sql","change":"CREATE SCHEMA billing; package vars → billing.pkg_state table","rationale":"PACKAGE split + state store","risk":"med"}],
+  "items": [{"path":"db/pkg_billing.pkb","language":"sql","obj_type":"package_body","scope":"object","level":"green","change":"Split into billing schema procs; NUMBER→numeric; NVL→COALESCE; SYSDATE→now(); DBMS_OUTPUT→RAISE NOTICE","rationale":"Strict PL/pgSQL mapping","risk":"med","est_lines":40,"depends_on":["db/00_schema.sql"],"notes":""}],
+  "risks": [{"severity":"high","level":"red","scope":"object","point":"UTL_FILE in proc_export","min_human_step":"Move to plpython3u or external file service"}],
+  "heal": {"build":"psql $TMB_TARGET_DSN -f db/_all.sql","test":"psql $TMB_TARGET_DSN -f db/_parity_samples.sql","rounds":3}
+}

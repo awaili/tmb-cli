@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(awss3)
+set(CMAKE_CXX_STANDARD 11)
+find_package(AwsCSDK REQUIRED COMPONENTS s3)
+add_executable(awss3 main.cpp)
+target_link_libraries(awss3 PRIVATE aws-cpp-sdk-s3)

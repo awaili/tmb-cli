@@ -1,0 +1,5 @@
+<project><modelVersion>4.0.0</modelVersion>
+<groupId>com.x</groupId><artifactId>ossup</artifactId><version>1.0</version>
+<dependencies>
+<dependency><groupId>com.aliyun.oss</groupId><artifactId>aliyun-sdk-oss</artifactId><version>3.17.0</version></dependency>
+</dependencies></project>

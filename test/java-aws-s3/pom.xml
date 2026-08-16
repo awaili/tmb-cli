@@ -1,0 +1,7 @@
+<project><modelVersion>4.0.0</modelVersion>
+<groupId>com.x</groupId><artifactId>s3up</artifactId><version>1.0</version>
+<dependencies>
+<dependency><groupId>com.amazonaws</groupId><artifactId>aws-java-sdk-s3</artifactId><version>1.12.500</version></dependency>
+<dependency><groupId>com.oracle.database.jdbc</groupId><artifactId>ojdbc8</artifactId><version>21.9.0.0</version></dependency>
+</dependencies>
+</project>
