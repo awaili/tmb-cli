@@ -94,9 +94,17 @@ def test_agent_transcript_roundtrip_and_resume(monkeypatch, tmp_path):
     a.run("sys", "goal")
     saved = json.loads(path.read_text())
 
-    # a fresh agent resumes from the transcript: messages reloaded, loop continues
+    # load_transcript must preserve the transcript's structure verbatim: the
+    # role sequence and the tool_call_id linkage that the OpenAI streaming
+    # contract requires. (load_transcript is just json.loads, so asserting
+    # `loaded == saved` would be X==X and validate nothing about the format.)
     loaded = Agent.load_transcript(path)
-    assert loaded == saved
+    assert [x["role"] for x in loaded] == ["system", "user", "assistant", "tool", "assistant"]
+    assert loaded[2]["tool_calls"][0]["id"] == "t1"
+    assert loaded[3]["tool_call_id"] == "t1"
+    assert loaded[2]["tool_calls"][0]["id"] == loaded[3]["tool_call_id"]
+
+    # a fresh agent resumes from the transcript: messages reloaded, loop continues
     a2 = Agent(StubTools(), model="m", verbose=False, transcript_path=path)
     a2.messages = loaded
     summary, _, hit_max = a2.run("", "", resume=True)

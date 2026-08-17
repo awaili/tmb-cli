@@ -39,7 +39,7 @@ Run a verify script: `python3 <skill>/scripts/verify.py <output-dir>` (exit non-
 | `mysql-to-tencentdb-mysql` | MySQL → TencentDB for MySQL / TDSQL for MySQL | light |
 | `sql-modernize-tencent` | within-dialect modernization on TencentDB | medium |
 
-### Application code — source cloud → Tencent Cloud (`domain_guide: domains/{java,python,cpp}.md`, per-file language)
+### Application code — source cloud → Tencent Cloud (`domain_guide: domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md`, per-file language)
 | skill | source → target |
 |---|---|
 | `aws-sdk-to-tencent` | AWS SDK → Tencent Cloud SDK + TencentDB |
@@ -55,7 +55,7 @@ Run a verify script: `python3 <skill>/scripts/verify.py <output-dir>` (exit non-
 ### Incidental (not a cloud migration)
 | skill | what it does |
 |---|---|
-| `lang-modernize` | language-version upgrade only (Java/Python/C++); pair with a cloud skill when also migrating |
+| `lang-modernize` | language-version upgrade only (Java/Python/C++/Go/JS/C#/PHP/Ruby; Kotlin/Scala via Java); pair with a cloud skill when also migrating |
 
 ## Frontmatter schema
 
@@ -66,10 +66,10 @@ description: <third-person, with specific trigger phrases>
 version: 0.1.0
 recipe: <recipe-id>
 target: <Tencent Cloud target>
-domain_guide: domains/sql.md | [domains/java.md, domains/python.md, domains/cpp.md]
+domain_guide: domains/sql.md | [domains/java.md, domains/python.md, domains/cpp.md, domains/go.md, domains/javascript.md, domains/csharp.md, domains/php.md, domains/ruby.md]
 scope: [object, application] | [application]
 intensity: light | medium | heavy
-languages: [sql] | [java, python, cpp]
+languages: [sql] | [java, python, cpp, go, javascript, csharp, php, ruby]
 ---
 ```
 

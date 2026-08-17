@@ -39,7 +39,7 @@ Domain guide:
 Emit these sections (level-1 `##`):
 
 ## Project snapshot
-- Directory scale; language mix (Java/Python/C++/SQL file counts and LOC each); build system; current cloud SDKs and DB drivers (AWS/Alibaba/Oracle/MySQL/...); on-prem middleware clients (self-hosted Kafka/Redis/MySQL/ES/...); connection endpoints/regions; source SQL dialect; language versions.
+- Directory scale; language mix (Java/Python/C++/Go/JS/C#/PHP/Ruby/SQL file counts and LOC each; Kotlin/Scala counted under Java); build system; current cloud SDKs and DB drivers (AWS/Alibaba/Oracle/MySQL/...); on-prem middleware clients (self-hosted Kafka/Redis/MySQL/ES/...); connection endpoints/regions; source SQL dialect; language versions.
 
 ## Compatibility grading (blue/green/red)
 Produce two subsections, mirroring Tencent's object-compatibility and application-compatibility reports:

@@ -1,6 +1,8 @@
 # Domain guide — Java (migrate onto Tencent Cloud)
 
-> Injected into `{{DOMAIN_GUIDE}}`. Covers `aws-sdk-to-tencent` / `aliyun-sdk-to-tencent` / `onprem-to-tencent` / `lang-modernize`.
+> Injected into `{{DOMAIN_GUIDE}}`. Covers `aws-sdk-to-tencent` / `aliyun-sdk-to-tencent` / `gcp-sdk-to-tencent` / `azure-sdk-to-tencent` / `onprem-to-tencent` / `lang-modernize`.
+
+> **JVM languages (Kotlin / Scala).** Kotlin (`.kt`/`.kts`) and Scala (`.scala`/`.sc`) compile to JVM bytecode and consume the **same** Tencent Cloud SDK Java artifacts and the **same** AWS/Alibaba/GCP/Azure Java SDK imports as Java — the dependency switch, source→target call mapping, COS + TC-API SDK usage reference, DB driver swap, and on-prem table below all apply verbatim (the Java `import` paths are valid Kotlin/Scala). Language-specific modernization is in the "Language-version upgrade" section.
 
 ## Target
 
@@ -177,11 +179,15 @@ Scan and convert these in the application scope (`obj_type: "embedded"`): MyBati
 
 Java 8/11 → 17/21: `javax.*`→`jakarta.*` (Spring Boot 3 / Jakarta EE 9+), `new Integer()`→`Integer.valueOf()`, `BigDecimal.ROUND_*`→`RoundingMode`, `sun.misc.BASE64Encoder`→`java.util.Base64`, `Mockito.Matchers`→`ArgumentMatchers`, JUnit4→5 (`@Before`→`@BeforeEach`, `Assert`→`Assertions`, `@RunWith`→`@ExtendWith`), add text blocks / `var` / enhanced `switch` / `record` (DTOs).
 
+**Kotlin** (`.kt`/`.kts`, bump `kotlin.jvm.target`/`kotlin-gradle-plugin`): Kotlin 1.x → 1.9/2.x — `kotlinx.coroutines` `experimental`→stable APIs, `kotlin.Pair`/`Triple`→data class where clearer, `lateinit` review, `@JvmStatic`/`@JvmField` only where Java interop needs it, adopt `data class`/`sealed`/`when` exhaustiveness, `Result`, K2 compiler migration (2.x). The cloud SDK imports stay Java (`com.qcloud.cos.*`, `com.tencentcloudapi.*`) — only idioms change. Watch for K2 stricter rules and removed `kotlin.synthetic`.
+
+**Scala** (`.scala`/`.sc`, bump `scalaVersion` in `build.sbt`/`build.sc`): Scala 2.12 → 2.13 / 3.x — `scala.collection.JavaConverters`→`scala.jdk.CollectionConverters` (2.13, the marker scan flags the old import); `scala.collection.mutable`/immutable collection redesign; `Future`/`ExecutionContext` unchanged; Scala 3 syntax (`given`/`using`/`extension`/`enum`/`opaque type`, top-level defs, indentation-based) is a larger migration — flag as **red** when the codebase uses macros/implicit search that break under Scala 3. The cloud SDK imports stay Java.
+
 ## Red-flag items (manual)
 
 SCF handler rewrite, DynamoDB→TcaplusDB data-model gap, IAM policy semantic differences, Oracle-specific SQL in MyBatis XML, AWS/Alibaba features with no Tencent Cloud equivalent. On-prem: RabbitMQ plugins/management-API usage unsupported by TDMQ; MongoDB replica-set manual ops/oplog tooling; NFS POSIX lock/symlink semantics on COS/CFS; custom Prometheus exporters; ZooKeeper leadership/ordering guarantees; POSIX file IO that must stay synchronous on local disk.
 
 ## Verification
 
-- Build: `mvn -q compile` / `gradle build`; tests `mvn test`.
+- Build: `mvn -q compile` / `gradle build`; tests `mvn test`. Kotlin: `gradle kotlinBuild`/`./gradlew compileKotlin` (or `mvn` with kotlin-maven-plugin). Scala: `sbt compile` / `mill __.compile`.
 - Self-heal: feed compile errors back; **never revert to the old SDK** to clear an error — find the correct Tencent Cloud SDK usage instead.

@@ -5,8 +5,15 @@ import os, re, json
 from pathlib import Path
 
 EXT_LANG = {
-    ".java": "java", ".kt": "java",
+    ".java": "java", ".kt": "java", ".kts": "java",
+    ".scala": "java", ".sc": "java",
     ".py": "python",
+    ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+    ".ts": "javascript", ".tsx": "javascript",
+    ".cs": "csharp", ".csx": "csharp",
+    ".php": "php",
+    ".rb": "ruby",
+    ".go": "go",
     ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".c": "cpp",
     ".h": "cpp", ".hpp": "cpp", ".hh": "cpp",
     ".sql": "sql", ".pks": "sql", ".pkb": "sql", ".trg": "sql",
@@ -21,16 +28,17 @@ SKIP_SUFFIXES = (".min.js", ".min.css", ".pyc", ".class", ".o", ".so", ".a", ".e
 
 MANIFEST_NAMES = {"pom.xml", "build.gradle", "build.gradle.kts", "package.json",
                   "requirements.txt", "pyproject.toml", "setup.py", "cmakelists.txt",
-                  "meson.build", "conanfile.txt", "go.mod", "cargo.toml"}
+                  "meson.build", "conanfile.txt", "go.mod", "cargo.toml",
+                  "composer.json", "gemfile", "gemfile.lock", "packages.config"}
 
 # marker patterns -> category label
 MARKERS = [
-    ("AWS SDK", re.compile(r"\bboto3\b|\bbotocore\b|com\.amazonaws|software\.amazon\.awssdk|\baws-cpp-sdk\b|\bAws::|#include\s*<aws/")),
-    ("Alibaba SDK", re.compile(r"\boss2\b|com\.aliyun|aliyun[-_]python[-_]sdk|aliyun-java-sdk")),
-    ("GCP SDK", re.compile(r"com\.google\.cloud|google\.cloud|google-cloud-|\bgoogle::cloud\b")),
-    ("Azure SDK", re.compile(r"com\.azure|azure\.storage|azure\.identity|azure-mgmt-|com\.microsoft\.azure|\bazure::")),
-    ("Oracle DB driver", re.compile(r"oracle\.jdbc|\bojdbc\b|\bcx_Oracle\b|\boracledb\b|jdbc:oracle:")),
-    ("MySQL driver", re.compile(r"mysql-connector|com\.mysql|\bMySQLdb\b|mysql\.connector|mysql\+|jdbc:mysql:")),
+    ("AWS SDK", re.compile(r"\bboto3\b|\bbotocore\b|com\.amazonaws|software\.amazon\.awssdk|\baws-cpp-sdk\b|\bAws::|#include\s*<aws/|@aws-sdk/|require\(['\"]aws-sdk|from\s+['\"]aws-sdk|\bAWSSDK\.|aws/aws-sdk-php|Aws::S3::|Aws\\S3")),
+    ("Alibaba SDK", re.compile(r"\boss2\b|com\.aliyun|aliyun[-_]python[-_]sdk|aliyun-java-sdk|ali-oss|aliyuncs/oss-sdk-php|Aliyun\.OSS|Aliyun::OSS|@alicloud/|OssClient")),
+    ("GCP SDK", re.compile(r"com\.google\.cloud|google\.cloud|google-cloud-|\bgoogle::cloud\b|@google-cloud/|Google\.Cloud\.|google/cloud-|Google::Cloud|Google\\Cloud")),
+    ("Azure SDK", re.compile(r"com\.azure|azure\.storage|azure\.identity|azure-mgmt-|com\.microsoft\.azure|\bazure::|@azure/|Azure\.Storage|MicrosoftAzure.Storage|azure-storage-blob|Azure::Storage")),
+    ("Oracle DB driver", re.compile(r"oracle\.jdbc|\bojdbc\b|\bcx_Oracle\b|\boracledb\b|jdbc:oracle:|Oracle\.ManagedDataAccess|OracleConnection|oci_connect|ruby-oci8|\bOCI8\b")),
+    ("MySQL driver", re.compile(r"mysql-connector|com\.mysql|\bMySQLdb\b|mysql\.connector|mysql\+|jdbc:mysql:|MySqlConnector|MySql\.Data|\bmysql2\b|mysqli_connect")),
     ("Kafka", re.compile(r"\bkafka-python\b|kafka-clients|librdkafka|KafkaProducer|KafkaConsumer|bootstrap_servers")),
     ("Redis", re.compile(r"\bredis\.Redis\b|import redis|\bJedis\b|\blettuce\b|RedisClient\b|redis-py")),
     ("Oracle PL/SQL", re.compile(r"\bDBMS_OUTPUT\b|\bUTL_FILE\b|\bUTL_HTTP\b|\bPACKAGE\b|\bSYSDATE\b|\bNVL\s*\(|\bROWNUM\b|PRAGMA\s+AUTONOMOUS")),
@@ -39,6 +47,12 @@ MARKERS = [
     ("Java legacy", re.compile(r"javax\.[a-z]+|<source>8</source>|java\.version[=: ]*8|new\s+Integer\s*\(|BigDecimal\.ROUND_")),
     ("Python 2", re.compile(r"\bxrange\b|\biteritems\b|\bhas_key\b|\bunicode\s*\(|except\s+\w+\s*,\s*\w|print\s+['\"]")),
     ("C++ legacy", re.compile(r"std::auto_ptr|\bNULL\b|std::printf|typedef\s+\w+\s+\*|boost::shared_ptr|<stdio\.h>")),
+    ("AWS SDK for Go", re.compile(r"github\.com/aws/aws-sdk-go(?:-v2)?|github\.com/aws/aws-sdk-go-v2")),
+    ("Alibaba SDK for Go", re.compile(r"github\.com/aliyun/aliyun-oss-go-sdk|github\.com/aliyun/aliyun-(?:cloudapi-|go-sdk)")),
+    ("GCP SDK for Go", re.compile(r"cloud\.google\.com/go")),
+    ("Azure SDK for Go", re.compile(r"github\.com/Azure/azure-sdk-for-go")),
+    ("Go legacy", re.compile(r"\bioutil\b|\brand\.Seed\b|golang\.org/x/net/context|\binterface\{\}")),
+    ("Scala 2.12 legacy", re.compile(r"scala\.collection\.JavaConverters")),
     ("SQL cursor loop (modernization candidate)", re.compile(r"FOR\s+\w+\s+IN\s+SELECT", re.I)),
     ("RabbitMQ", re.compile(r"\bpika\b|amqplib|spring-amqp|rabbitmq\.client|RabbitTemplate|rabbitmq-c")),
     ("MongoDB", re.compile(r"\bpymongo\b|mongodb-driver|mongocxx|MongoClient|mongodb://")),
@@ -93,7 +107,9 @@ def _scan_manifests(path):
         dn[:] = [d for d in dn if d not in SKIP_DIRS and not d.startswith(".")]
         for f in fn:
             low = f.lower()
-            if low in MANIFEST_NAMES or low in (".env",) or low.endswith((".yml", ".yaml", ".properties")):
+            if (low in MANIFEST_NAMES or low in (".env",)
+                    or low.endswith((".yml", ".yaml", ".properties",
+                                     ".csproj", ".fsproj", ".vbproj", ".props", ".targets"))):
                 ap = os.path.join(dp, f)
                 rp = os.path.relpath(ap, path)
                 try:
@@ -218,7 +234,7 @@ def file_list_for_plan(path, skill):
     Code skills also include config/embedded-SQL files (xml/yml/properties/env) so the
     plan can itemize embedded SQL (e.g. MyBatis mapper XML) and connection config."""
     langs = set(skill["fm"].get("languages", []) or [])
-    is_code = bool(langs & {"java", "python", "cpp"})
+    is_code = bool(langs & {"java", "python", "cpp", "go", "javascript", "csharp", "php", "ruby"})
     out = []
     for ap, rp, lang in walk(path):
         if langs and lang not in langs:

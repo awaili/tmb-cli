@@ -5,7 +5,7 @@ Prompts that drive the `tmb` CLI, which calls Ollama-gateway cloud models to **m
 ## Tool scope
 
 - **SQL / stored procedures**: Oracle PL/SQL, SQL Server T-SQL, MySQL → TencentDB targets — TDSQL for PostgreSQL (formerly TBase) in Oracle-compatibility mode or PostgreSQL mode, TDSQL-C PostgreSQL, TencentDB for MySQL / TDSQL for MySQL. Converts procedures, functions, triggers, packages.
-- **Application code**: Java / Python / C++ — replace AWS / Azure / GCP / Alibaba Cloud SDK calls with **Tencent Cloud SDK** calls and retarget database connections to TencentDB.
+- **Application code**: Java / Python / C++ / Go / JavaScript (Node.js) / C# (.NET) / PHP / Ruby — replace AWS / Azure / GCP / Alibaba Cloud SDK calls with **Tencent Cloud SDK** calls and retarget database connections to TencentDB. Kotlin & Scala (JVM) migrate via the Java guide.
 - Recipe catalog: each recipe is a skill in `../skills/` (see `../skills/README.md`).
 
 ## Composition
@@ -39,7 +39,7 @@ user    = one of 01–06, with {{DOMAIN_GUIDE}} / {{FACTS}} / {{...}} replaced b
 
 ## Domain guides
 
-`domains/{sql,java,python,cpp}.md` (top-level `../domains/`) — each contains: target, source→target mapping tables, Tencent Cloud SDK usage references, dependency/build changes, build/test commands, API-stability constraints, red-flag items. Injected into `{{DOMAIN_GUIDE}}` of plan/transform/testplan/heal. SQL is the primary domain.
+`domains/{sql,java,python,cpp,go,javascript,csharp,php,ruby}.md` (top-level `../domains/`) — each contains: target, source→target mapping tables, Tencent Cloud SDK usage references, dependency/build changes, build/test commands, API-stability constraints, red-flag items. Injected into `{{DOMAIN_GUIDE}}` of plan/transform/testplan/heal. SQL is the primary domain; Kotlin/Scala (JVM) use the Java guide.
 
 ## Skills (recipe units)
 

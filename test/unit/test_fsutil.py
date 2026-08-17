@@ -62,6 +62,44 @@ def test_mirror_tree_skips_and_copies(tmp_path):
     assert not (dst / "package-lock.json").exists()
 
 
+def test_mirror_tree_prunes_dst_nested_in_src(tmp_path):
+    """If dst lives inside src, mirroring must not recurse into dst (else the
+    output dir gets copied into itself, doubling on every run)."""
+    src = tmp_path / "src"
+    (src / "a").mkdir(parents=True)
+    (src / "a" / "keep.py").write_text("KEEP = 1\n")
+    dst = src / "out"          # nested inside src
+    fsutil.mirror_tree(src, dst)
+    assert (dst / "a" / "keep.py").read_text() == "KEEP = 1\n"
+    # out/ was pruned from the walk -> no out/out recursion
+    assert not (dst / "out").exists()
+
+
+def test_mirror_tree_custom_skip_dirs(tmp_path):
+    src = tmp_path / "src"
+    (src / "keep").mkdir(parents=True)
+    (src / "customskip").mkdir(parents=True)
+    (src / "keep" / "k.py").write_text("k\n")
+    (src / "customskip" / "s.py").write_text("s\n")
+    dst = tmp_path / "dst"
+    fsutil.mirror_tree(src, dst, skip_dirs={"customskip"})
+    assert (dst / "keep" / "k.py").exists()
+    assert not (dst / "customskip").exists()
+
+
+def test_mirror_tree_skips_lock_and_dsstore(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    for f in ("yarn.lock", "go.sum"):
+        (src / f).write_text("x\n")
+    (src / ".DS_Store").write_text("x\n")
+    (src / "keep.py").write_text("k\n")
+    dst = tmp_path / "dst"
+    fsutil.mirror_tree(src, dst)
+    rels = [str(p.relative_to(dst)) for p in dst.rglob("*") if p.is_file()]
+    assert rels == ["keep.py"]
+
+
 # --- backup / apply ---
 
 def test_backup_and_apply_to_source(tmp_path, monkeypatch):
@@ -93,7 +131,11 @@ def test_apply_missing_file_noop(tmp_path):
     src = make_src(tmp_path)
     out = tmp_path / "out"
     out.mkdir()
+    before = {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
     fsutil.apply_to_source(out, src, ["does/not/exist.py"])  # must not raise
+    # source tree byte-for-byte unchanged, and no new files created
+    after = {p: p.read_bytes() for p in src.rglob("*") if p.is_file()}
+    assert before == after
 
 
 # --- diffstat ---
@@ -112,3 +154,17 @@ def test_diffstat_identical():
 def test_diffstat_empty_new():
     added, removed = fsutil.diffstat("a\nb\n", "")
     assert added == 0 and removed == 2
+
+
+def test_diffstat_pure_insert():
+    added, removed = fsutil.diffstat("a\n", "a\nb\nc\n")
+    assert added == 2 and removed == 0
+
+
+def test_diffstat_pure_delete():
+    added, removed = fsutil.diffstat("a\nb\nc\n", "a\n")
+    assert added == 0 and removed == 2
+
+
+def test_diffstat_both_empty():
+    assert fsutil.diffstat("", "") == (0, 0)

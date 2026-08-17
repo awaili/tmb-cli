@@ -36,7 +36,10 @@ def test_render_plan_md_full():
     assert "## Build / dependency / connection changes" in md
     assert "requirements.txt" in md
     assert "## Items" in md
-    assert "| green | `uploader.py` | python | rewrite |" in md
+    # full row including the trailing empty risk cell (SAMPLE_PLAN's item has no
+    # `risk` key) — a prefix-only check would still pass if the risk column were
+    # dropped from the renderer.
+    assert "| green | `uploader.py` | python | rewrite |  |" in md
     assert "## Risks (red — manual)" in md
     assert "IAM parity manual" in md
     assert "## Heal config" in md
@@ -59,8 +62,13 @@ def test_plan_run_writes_deliverables(tmp_project, tmp_path, monkeypatch):
     plan_json = json.dumps(SAMPLE_PLAN)
     testplan_md = "## Build verification\n\ncmd\n\n## Automated tests\n\nx\n"
 
+    # Route by call order (1st=plan, 2nd=testplan) so the fake doesn't depend on
+    # a substring of the filled prompt that could appear in either phase.
+    calls = []
+
     def fake_ask(system, user, **kw):
-        if "test plan" in user:
+        calls.append(user)
+        if len(calls) == 2:  # test-plan phase
             return testplan_md, {"prompt_tokens": 1, "completion_tokens": 2}
         return plan_json, {"prompt_tokens": 3, "completion_tokens": 4}
 
@@ -78,6 +86,11 @@ def test_plan_run_writes_deliverables(tmp_project, tmp_path, monkeypatch):
     assert (out_dir / "test-plan.md").read_text() == testplan_md
     # plan.md is the local render, not LLM output
     assert "## Items" in (out_dir / "plan.md").read_text()
+    # the plan prompt actually carried the file list and overview (not just a
+    # blindly-returned canned reply), and plan.json was persisted verbatim
+    assert "uploader.py" in calls[0]            # FILE_LIST injected
+    assert "# Overview" in calls[0]             # OVERVIEW injected
+    assert json.loads((out_dir / "plan.json").read_text())["recipe"] == "aws-sdk-to-tencent"
 
 
 def test_plan_run_invalid_json_raises(tmp_project, tmp_path, monkeypatch):

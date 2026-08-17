@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 REPO = Path(__file__).resolve().parent.parent
 TMB = REPO / "bin" / "tmb"
 JOBS = Path(__file__).resolve().parent / ".jobs"
-TIMEOUT = 360
+TIMEOUT = 600
 
 REQUIRED_ITEM_KEYS = {"path", "language", "obj_type", "scope", "level", "change"}
 UNIVERSAL_SRC = [r"\bboto3\b", r"\bbotocore\b", r"\boss2\b", r"aliyun[-_]python[-_]sdk",
@@ -116,6 +116,33 @@ DEMOS = [
        tgt=[r"os\.environ", r"<(tdmq|tencentdb|ckafka|cdb|cos)-"],
        api=["def publish_order", "def save_order", "def get_order"],
        py_compile=True),
+  # --- batch 4: new-language demos (Go/JS/C#/PHP/Ruby), longer business-logic files ---
+  dict(name="go-aws-order", skill="aws-sdk-to-tencent", kind="code",
+       src=[r"github\.com/aws/aws-sdk-go", r"aws-sdk-go-v2", r"go-ora", r"us-east-1"],
+       tgt=[r"tencentyun/cos-go-sdk-v5", r"tencentcloud-sdk-go", r"pgx|lib/pq", r"ap-[a-z]+"],
+       api=["processOrder", "computeTotal", "checkInventory", "saveOrder", "uploadReceipt",
+            "publishOrderEvent", "consumeOrderEvents", "markFulfilled"]),
+  dict(name="js-aws-order", skill="aws-sdk-to-tencent", kind="code",
+       src=[r"@aws-sdk/", r"\baws-sdk\b", r"oracledb", r"us-east-1"],
+       tgt=[r"cos-nodejs-sdk-v5", r"tencentcloud-sdk-nodejs", r"\bpg\b", r"ap-[a-z]+"],
+       api=["processOrder", "computeTotal", "checkInventory", "saveOrder", "uploadReceipt",
+            "publishOrderEvent", "consumeOrderEvents", "getOrder"]),
+  dict(name="csharp-aws-order", skill="aws-sdk-to-tencent", kind="code",
+       src=[r"AWSSDK\.", r"Amazon\.S3", r"AmazonS3Client", r"AmazonSQSClient",
+            r"Oracle\.ManagedDataAccess", r"OracleConnection", r"us-east-1"],
+       tgt=[r"Tencent\.QCloud\.Cos", r"TencentCloudSDK", r"Npgsql", r"ap-[a-z]+"],
+       api=["ProcessOrder", "ComputeTotal", "CheckInventory", "SaveOrder", "UploadReceipt",
+            "PublishOrderEvent", "ConsumeOrderEvents"]),
+  dict(name="php-aws-order", skill="aws-sdk-to-tencent", kind="code",
+       src=[r"aws/aws-sdk-php", r"Aws\\S3", r"Aws\\Sqs", r"oci_connect", r"us-east-1"],
+       tgt=[r"Qcloud\\Cos", r"TencentCloud\\Cmq", r"pgsql|PDO_PGSQL", r"ap-[a-z]+"],
+       api=["process_order", "compute_total", "check_inventory", "save_order",
+            "upload_receipt", "publish_order_event", "consume_order_events"]),
+  dict(name="ruby-aws-order", skill="aws-sdk-to-tencent", kind="code",
+       src=[r"aws-sdk-s3", r"Aws::S3::", r"aws-sdk-sqs", r"Aws::SQS::", r"ruby-oci8", r"\bOCI8\b", r"us-east-1"],
+       tgt=[r"tencentcloud-sdk-ruby", r"\bpg\b", r"ap-[a-z]+"],
+       api=["process_order", "compute_total", "check_inventory", "save_order",
+            "upload_receipt", "publish_order_event", "consume_order_events"]),
 ]
 
 OV_SECTIONS = ["Project snapshot", "Compatibility grading", "Risk profile", "Migration recommendation"]

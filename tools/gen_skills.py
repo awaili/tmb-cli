@@ -94,12 +94,28 @@ PATTERNS = [
     r"\\bboto3\\b", r"\\bbotocore\\b", r"\\boss2\\b", r"aliyun[-_]python[-_]sdk",
     r"com\\.alibaba", r"com\\.aliyun", r"software\\.amazon\\.awssdk", r"com\\.amazonaws",
     r"\\baws-cpp-sdk\\b", r"oracle\\.jdbc", r"\\bojdbc\\b", r"\\bcx_Oracle\\b", r"\\boracledb\\b",
-    r"com\\.google\\.cloud", r"google\\.cloud", r"google-cloud-",
-    r"com\\.azure", r"com\\.microsoft\\.azure", r"\\bazure\\.storage\\b", r"\\bazure\\.identity\\b", r"azure-mgmt-", r"Microsoft\\.Azure",
+    r"com\\.google\\.cloud", r"google\\.cloud", r"google-cloud-", r"cloud\\.google\\.com/go",
+    r"com\\.azure", r"com\\.microsoft\\.azure", r"\\bazure\\.storage\\b", r"\\bazure\\.identity\\b", r"azure-mgmt-", r"Microsoft\\.Azure", r"github\\.com/Azure/azure-sdk-for-go",
+    r"github\\.com/aws/aws-sdk-go", r"github\\.com/aliyun/aliyun-oss-go-sdk", r"github\\.com/aliyun/aliyun-(?:cloudapi-|go-sdk)",
+    # JS/TS (Node.js): AWS v2/v3, Alibaba, GCP, Azure
+    r"@aws-sdk/", r"\\baws-sdk\\b(?!-go)", r"\\bali-oss\\b", r"@alicloud/", r"@google-cloud/", r"@azure/",
+    # C# / .NET: AWS, Alibaba, GCP, Azure (PascalCase namespaces)
+    r"\\bAWSSDK\\.", r"Amazon\\.S3", r"AmazonS3Client", r"Aliyun\\.OSS", r"Google\\.Cloud\\.",
+    r"Azure\\.Storage", r"Azure\\.Identity", r"MicrosoftAzure.Storage",
+    r"Oracle\\.ManagedDataAccess", r"OracleConnection", r"MySqlConnector", r"MySql\\.Data",
+    # PHP: AWS/Alibaba/GCP/Azure + Oracle/MySQL drivers (namespaces use backslash; '.' wildcard matches it)
+    r"aws/aws-sdk-php", r"aliyuncs/oss-sdk-php", r"google/cloud-", r"microsoft/azure-storage",
+    r"Aws.S3", r"OSS.OssClient", r"Google.Cloud", r"oci_connect", r"\\bmysqli_connect\\b",
+    # Ruby: AWS/Alibaba/GCP/Azure + Oracle/MySQL drivers
+    r"aws-sdk-s3", r"Aws::S3::", r"Aliyun::OSS", r"Google::Cloud", r"Azure::Storage",
+    r"azure-storage-blob", r"ruby-oci8", r"\\bOCI8\\b", r"\\bmysql2\\b",
 ]
-EXTS = (".py", ".java", ".kt", ".js", ".ts", ".cpp", ".cc", ".h", ".hpp", ".cxx",
-        ".xml", ".yml", ".yaml", ".properties", ".gradle", ".txt", ".cmake")
-NAMED = ("pom.xml", "CMakeLists.txt")
+EXTS = (".py", ".java", ".kt", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
+        ".cpp", ".cc", ".h", ".hpp", ".cxx", ".go", ".cs", ".csx", ".php", ".rb",
+        ".xml", ".yml", ".yaml", ".properties", ".gradle", ".txt", ".cmake",
+        ".mod", ".sum", ".csproj", ".fsproj", ".vbproj", ".props", ".targets")
+NAMED = ("pom.xml", "CMakeLists.txt", "go.mod", "go.sum",
+         "package.json", "composer.json", "gemfile", "packages.config")
 
 
 def main():
@@ -191,6 +207,15 @@ import os, sys, subprocess, shutil
 BUILDS = {
     "java": lambda root: shutil.which("mvn") and subprocess.run(["mvn", "-q", "-o", "compile"], cwd=root, capture_output=True, text=True),
     "python": lambda root: subprocess.run([sys.executable, "-m", "compileall", "-q", root], capture_output=True, text=True),
+    "go": lambda root: shutil.which("go") and subprocess.run(["go", "build", "./..."], cwd=root, capture_output=True, text=True),
+    "javascript": lambda root: shutil.which("npm") and subprocess.run(["npm", "--silent", "run", "--if-present", "build"], cwd=root, capture_output=True, text=True),
+    "csharp": lambda root: shutil.which("dotnet") and subprocess.run(["dotnet", "build", "--nologo"], cwd=root, capture_output=True, text=True),
+    "php": lambda root: shutil.which("php") and subprocess.run(
+        "for f in `find . -name '*.php' -not -path '*/.tmb/*' -not -path '*/.git/*'`; do php -l $$f || exit 1; done",
+        shell=True, cwd=root, capture_output=True, text=True),
+    "ruby": lambda root: shutil.which("ruby") and subprocess.run(
+        "for f in `find . -name '*.rb' -not -path '*/.tmb/*' -not -path '*/.git/*'`; do ruby -c $$f >/dev/null || exit 1; done",
+        shell=True, cwd=root, capture_output=True, text=True),
 }
 
 
@@ -282,7 +307,8 @@ Preserve each red item verbatim and add $uncertain above it; never force-convert
 
 # ---------- per-skill data ----------
 SQL = "domains/sql.md"
-CODE = "[domains/java.md, domains/python.md, domains/cpp.md]"
+CODE = ("[domains/java.md, domains/python.md, domains/cpp.md, domains/go.md, "
+        "domains/javascript.md, domains/csharp.md, domains/php.md, domains/ruby.md]")
 
 SKILLS = [
  dict(id="oracle-to-tdsql-c",
@@ -438,13 +464,13 @@ SKILLS = [
  # ---- code skills ----
  dict(id="aws-sdk-to-tencent",
    name="aws-sdk-to-tencent",
-   description='This skill should be used when the user asks to "migrate AWS to Tencent Cloud", "replace boto3 with COS", "convert AWS SDK to Tencent Cloud SDK", "move an AWS app onto Tencent Cloud", or mentions AWS SDKs (boto3 / aws-java-sdk / aws-cpp-sdk) with a Tencent Cloud target. It replaces every AWS SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero AWS SDK references.',
+   description='This skill should be used when the user asks to "migrate AWS to Tencent Cloud", "replace boto3 with COS", "convert AWS SDK to Tencent Cloud SDK", "move an AWS app onto Tencent Cloud", or mentions AWS SDKs (boto3 / aws-java-sdk / aws-cpp-sdk / aws-sdk-go / @aws-sdk / AWSSDK / aws-sdk-php / aws-sdk-ruby) with a Tencent Cloud target. It replaces every AWS SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero AWS SDK references.',
    target="Tencent Cloud SDK + TencentDB", domain_guide=CODE, scope="[application]", intensity="medium",
-   languages="[java, python, cpp]", domain_file="{java,python,cpp}.md",
-   purpose="Migrate application code (Java/Python/C++) from AWS SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. S3→COS, SQS/SNS→CMQ, Kinesis→CKafka, SES→SES, SMS→SMS, RDS/Aurora→TencentDB, IAM/STS→CAM/STS, EC2→CVM, ELB→CLB, CloudWatch→Monitor, CloudFront→CDN, Route53→DNSPod.",
+   languages="[java, python, cpp, go, javascript, csharp, php, ruby]", domain_file="{java,python,cpp,go,javascript,csharp,php,ruby}.md",
+   purpose="Migrate application code (Java/Python/C++/Go/JS/C#/PHP/Ruby) from AWS SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. S3→COS, SQS/SNS→CMQ, Kinesis→CKafka, SES→SES, SMS→SMS, RDS/Aurora→TencentDB, IAM/STS→CAM/STS, EC2→CVM, ELB→CLB, CloudWatch→Monitor, CloudFront→CDN, Route53→DNSPod.",
    when_to_use="- An application calling AWS services moving to Tencent Cloud.",
-   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp}.md` per file language. Full mappings + Tencent SDK usage references are in those guides; recipe specifics in `references/details.md`.",
-   assess="scan for AWS SDK imports/calls (boto3, com.amazonaws, software.amazon.awssdk, aws-cpp-sdk) + Oracle/MySQL drivers; grade blue/green/red.",
+   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md` per file language. Full mappings + Tencent SDK usage references are in those guides; recipe specifics in `references/details.md`.",
+   assess="scan for AWS SDK imports/calls (boto3, com.amazonaws, software.amazon.awssdk, aws-cpp-sdk, github.com/aws/aws-sdk-go, @aws-sdk, AWSSDK., aws/aws-sdk-php, aws-sdk-s3) + Oracle/MySQL drivers; grade blue/green/red.",
    plan="emit plan.json; build_changes for pom.xml/requirements.txt/CMakeLists.txt + connection config (application.yml/.env/settings.py); items per file.",
    transform="replace every AWS SDK call with its Tencent Cloud equivalent per the domain guide's SDK usage reference; **zero residual AWS SDK** in output.",
    heal="feed build errors back; never revert to the AWS SDK to clear an error.",
@@ -452,13 +478,31 @@ SKILLS = [
    verification="Run `scripts/verify.py <output-dir>` -- residual source-SDK hard gate (boto3/botocore/com.amazonaws/software.amazon.awssdk/aws-cpp-sdk/oracle.jdbc/cx_Oracle/oracledb). Target: 0 hits. COS STS + TencentDB connectivity in `references/details.md`.",
    details_blurb="per-language mappings, build & test, red-flag items.",
    verify_blurb="residual source-SDK hard-gate scanner.",
-   domain_ref="AWS→Tencent mapping tables + Tencent SDK usage references (java/python/cpp).",
+   domain_ref="AWS→Tencent mapping tables + Tencent SDK usage references (java/python/cpp/go/javascript/csharp/php/ruby).",
    dialect="postgres", pg_parse="True",
-   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK; others via `tencentcloud-sdk-{java,python,cpp}`) + TencentDB (Oracle → TDSQL PG via `org.postgresql`/TDSQL PG Connector). Region `ap-*`; credentials `SecretId`/`SecretKey` (env `TENCENTCLOUD_SECRET_ID/KEY`).",
-   grading="Blue = MySQL JDBC → TencentDB for MySQL (URL change only); Green = S3→COS, SQS/SNS→CMQ, Kinesis→CKafka, SES/SMS, RDS→TencentDB, IAM/STS→CAM/STS, EC2→CVM, ELB→CLB, CloudWatch→Monitor, CloudFront→CDN, Route53→DNSPod, Oracle JDBC→TDSQL PG; Red = DynamoDB→TcaplusDB (data-model gap), Lambda→SCF (handler rewrite), no-equivalent features, no-C++-SDK products.",
-   build_test="Build per language (`mvn -q compile` / `python -m compileall -q` / `cmake --build`); COS STS round-trip; TencentDB connectivity; **residual source-SDK scan = 0**.",
+   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK / `github.com/tencentyun/cos-go-sdk-v5` / `cos-nodejs-sdk-v5` / `Tencent.QCloud.Cos.Sdk` / `qcloud/cos-sdk-v5`; others via `tencentcloud-sdk-{java,python,cpp,go,javascript,csharp,php,ruby}`) + TencentDB (Oracle → TDSQL PG via `org.postgresql`/TDSQL PG Connector). Region `ap-*`; credentials `SecretId`/`SecretKey` (env `TENCENTCLOUD_SECRET_ID/KEY`).",
+   grading='''### Blue (keep verbatim / URL-only)
+- MySQL JDBC → TencentDB for MySQL — connection URL change only.
+
+### Green (auto-convert)
+- S3 → COS (`COSClient`)
+- SQS / SNS → CMQ
+- Kinesis → CKafka
+- SES → SES; SMS → SMS
+- RDS / Aurora → TencentDB
+- IAM / STS → CAM / STS
+- EC2 → CVM; ELB → CLB
+- CloudWatch → Monitor; CloudFront → CDN; Route53 → DNSPod
+- Oracle JDBC → TDSQL PG
+
+### Red (manual — preserve + `tmb-uncertain`)
+- DynamoDB → TcaplusDB — data-model gap (simple KV → Redis)
+- Lambda → SCF — handler/trigger rewrite
+- no Tencent equivalent — keep behind flag
+- no C++ SDK for a product — HTTP API wrapper or move to Java/Python''',
+   build_test="Build per language (`mvn -q compile` / `python -m compileall -q` / `cmake --build` / `go build ./...`); COS STS round-trip; TencentDB connectivity; **residual source-SDK scan = 0**.",
    red_table="| DynamoDB → TcaplusDB | data-model gap; manual review (simple KV → Redis) |\n| Lambda → SCF | handler/trigger rewrite |\n| no Tencent equivalent | keep behind flag + tmb-uncertain |\n| no C++ SDK for a product | HTTP API wrapper or move to Java/Python |",
-   uncertain="`// tmb-uncertain: <reason>` (Java/C++), `# tmb-uncertain: <reason>` (Python)",
+   uncertain="`// tmb-uncertain: <reason>` (Java/C++/Go/JS/C#/PHP), `# tmb-uncertain: <reason>` (Python/Ruby)",
    plan_recipe="aws-sdk-to-tencent", plan_target="Tencent Cloud SDK + TencentDB",
    plan_strategy="Switch deps + connection config first, then rewrite calls per file; zero residual AWS SDK.",
    plan_build='[{"file":"pom.xml","change":"remove aws-java-sdk-s3; add com.qcloud:cos_api; ojdbc → org.postgresql:postgresql","rationale":"SDK + DB driver switch","risk":"med"},{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<host>:<port>/db; driver → org.postgresql.Driver; dialect → PostgreSQLDialect","rationale":"DB retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}]',
@@ -468,13 +512,13 @@ SKILLS = [
  ),
  dict(id="aliyun-sdk-to-tencent",
    name="aliyun-sdk-to-tencent",
-   description='This skill should be used when the user asks to "migrate Alibaba Cloud to Tencent Cloud", "replace oss2 with COS", "convert Aliyun SDK to Tencent Cloud SDK", "move an Alibaba-Cloud app onto Tencent Cloud", or mentions Alibaba Cloud SDKs (oss2 / aliyun-sdk / aliyun-java-sdk) with a Tencent Cloud target. It replaces every Alibaba SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero Alibaba SDK references.',
+   description='This skill should be used when the user asks to "migrate Alibaba Cloud to Tencent Cloud", "replace oss2 with COS", "convert Aliyun SDK to Tencent Cloud SDK", "move an Alibaba-Cloud app onto Tencent Cloud", or mentions Alibaba Cloud SDKs (oss2 / aliyun-sdk / aliyun-java-sdk / aliyun-oss-go-sdk / ali-oss / Aliyun.OSS / aliyuncs-oss-php / aliyun-oss gem) with a Tencent Cloud target. It replaces every Alibaba SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero Alibaba SDK references.',
    target="Tencent Cloud SDK + TencentDB", domain_guide=CODE, scope="[application]", intensity="medium",
-   languages="[java, python, cpp]", domain_file="{java,python,cpp}.md",
-   purpose="Migrate application code (Java/Python/C++) from Alibaba Cloud SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. OSS→COS, MQ(RocketMQ)→CKafka/CMQ, FC→SCF, RDS→TencentDB, RAM→CAM, STS→STS. Same shape as the AWS recipe, sourced from Alibaba Cloud.",
+   languages="[java, python, cpp, go, javascript, csharp, php, ruby]", domain_file="{java,python,cpp,go,javascript,csharp,php,ruby}.md",
+   purpose="Migrate application code (Java/Python/C++/Go/JS/C#/PHP/Ruby) from Alibaba Cloud SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. OSS→COS, MQ(RocketMQ)→CKafka/CMQ, FC→SCF, RDS→TencentDB, RAM→CAM, STS→STS. Same shape as the AWS recipe, sourced from Alibaba Cloud.",
    when_to_use="- An application calling Alibaba Cloud services (`oss2` / `aliyun-sdk-*` / Alibaba C++ SDK) moving to Tencent Cloud.",
-   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp}.md` per file language. Mappings + Tencent SDK usage references are in those guides; specifics in `references/details.md`.",
-   assess="scan for Alibaba SDK imports/calls (oss2, com.aliyun, aliyun-python-sdk, Alibaba C++ SDK) + Oracle/MySQL drivers; grade blue/green/red.",
+   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md` per file language. Mappings + Tencent SDK usage references are in those guides; specifics in `references/details.md`.",
+   assess="scan for Alibaba SDK imports/calls (oss2, com.aliyun, aliyun-python-sdk, Alibaba C++ SDK, aliyun-oss-go-sdk, ali-oss, Aliyun.OSS, aliyuncs/oss-sdk-php, aliyun-oss) + Oracle/MySQL drivers; grade blue/green/red.",
    plan="emit plan.json; build_changes for pom.xml/requirements.txt/CMakeLists.txt + connection config; items per file.",
    transform="replace every Alibaba SDK call with its Tencent Cloud equivalent; **zero residual Alibaba SDK** in output.",
    heal="feed build errors back; never revert to the Alibaba SDK to clear an error.",
@@ -482,13 +526,27 @@ SKILLS = [
    verification="Run `scripts/verify.py <output-dir>` -- residual source-SDK hard gate (oss2/com.aliyun/aliyun-python-sdk/Alibaba C++ SDK/oracle.jdbc/cx_Oracle/oracledb). Target: 0 hits. COS STS + TencentDB connectivity in `references/details.md`.",
    details_blurb="per-language mappings, build & test, red-flag items.",
    verify_blurb="residual source-SDK hard-gate scanner.",
-   domain_ref="Alibaba→Tencent mapping tables + Tencent SDK usage references (java/python/cpp).",
+   domain_ref="Alibaba→Tencent mapping tables + Tencent SDK usage references (java/python/cpp/go/javascript/csharp/php/ruby).",
    dialect="postgres", pg_parse="True",
-   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK; others via `tencentcloud-sdk-{java,python,cpp}`) + TencentDB. Region `cn-hangzhou`/... → `ap-*`; credentials `SecretId`/`SecretKey`.",
-   grading="Blue = MySQL → TencentDB for MySQL (connection change only); Green = OSS→COS, Alibaba MQ→CKafka/CMQ, FC→SCF, RDS→TencentDB, RAM→CAM, STS→STS, Oracle JDBC→TDSQL PG; Red = FC→SCF handler rewrite, no-equivalent features, no-C++-SDK products.",
+   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK / `github.com/tencentyun/cos-go-sdk-v5` / `cos-nodejs-sdk-v5` / `Tencent.QCloud.Cos.Sdk` / `qcloud/cos-sdk-v5`; others via `tencentcloud-sdk-{java,python,cpp,go,javascript,csharp,php,ruby}`) + TencentDB. Region `cn-hangzhou`/... → `ap-*`; credentials `SecretId`/`SecretKey`.",
+   grading='''### Blue (keep verbatim / connection-only)
+- MySQL → TencentDB for MySQL — connection change only.
+
+### Green (auto-convert)
+- OSS → COS
+- Alibaba MQ (RocketMQ) → CKafka / CMQ
+- FC → SCF
+- RDS → TencentDB
+- RAM → CAM; STS → STS
+- Oracle JDBC → TDSQL PG
+
+### Red (manual — preserve + `tmb-uncertain`)
+- FC → SCF — handler/trigger rewrite
+- no Tencent equivalent — keep behind flag
+- no C++ SDK for a product — HTTP API wrapper or move to Java/Python''',
    build_test="Build per language; COS STS round-trip; TencentDB connectivity; **residual source-SDK scan = 0**.",
    red_table="| FC → SCF | handler/trigger rewrite |\n| no Tencent equivalent | keep behind flag + tmb-uncertain |\n| no C++ SDK for a product | HTTP API wrapper or move to Java/Python |",
-   uncertain="`// tmb-uncertain: <reason>` (Java/C++), `# tmb-uncertain: <reason>` (Python)",
+   uncertain="`// tmb-uncertain: <reason>` (Java/C++/Go/JS/C#/PHP), `# tmb-uncertain: <reason>` (Python/Ruby)",
    plan_recipe="aliyun-sdk-to-tencent", plan_target="Tencent Cloud SDK + TencentDB",
    plan_strategy="Switch deps + connection config first, then rewrite calls per file; zero residual Alibaba SDK.",
    plan_build='[{"file":"requirements.txt","change":"remove oss2/aliyun-python-sdk-core; add cos-python-sdk-v5 + tencentcloud-sdk-python-cdb","rationale":"SDK switch","risk":"med"},{"file":"src/config.py","change":"oss endpoint/region cn-hangzhou → COS endpoint/region ap-guangzhou; credentials → SecretId/SecretKey","rationale":"retarget","risk":"low"}]',
@@ -500,10 +558,10 @@ SKILLS = [
    name="onprem-to-tencent",
    description='This skill should be used when the user asks to "re-platform onto Tencent Cloud", "move self-hosted middleware to managed services", "migrate on-prem to TencentDB/CKafka/COS", or mentions self-hosted MySQL/PG/Kafka/Redis/ES/object-store with a Tencent Cloud managed-service target. Mostly endpoint/credentials retarget with the existing client lib; SDK swap only for COS and control-plane.',
    target="Tencent Cloud managed services + TencentDB", domain_guide=CODE, scope="[application]", intensity="light",
-   languages="[java, python, cpp]", domain_file="{java,python,cpp}.md",
+   languages="[java, python, cpp, go, javascript, csharp, php, ruby]", domain_file="{java,python,cpp,go,javascript,csharp,php,ruby}.md",
    purpose="Re-platform a self-hosted middleware application onto Tencent Cloud managed services. Data-plane client libs usually stay the same -- only endpoint/credentials/region retarget. Swap to a Tencent SDK only for COS and control-plane.",
    when_to_use="- An on-prem app using self-hosted middleware (MySQL/PG/Kafka/Redis/ES/object store/LB/CDN) moving to Tencent Cloud managed services.",
-   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp}.md` per file language. Each guide has an `onprem-to-tencent` mapping table; specifics in `references/details.md`.",
+   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md` per file language. Each guide has an `onprem-to-tencent` mapping table; specifics in `references/details.md`.",
    assess="scan for self-hosted connection endpoints/hosts + middleware clients; grade blue/green/red.",
    plan="emit plan.json; connection retarget goes in build_changes (application.yml/.env/settings.py/CMake config), not items; COS SDK swap as items.",
    transform="retarget endpoints/credentials/region to Tencent managed services; swap to COS SDK where object storage is used; keep other client libs.",
@@ -512,13 +570,41 @@ SKILLS = [
    verification="Run `scripts/verify.py <output-dir>` -- scans config for leftover self-hosted endpoints (localhost/127.0.0.1/10.*/192.168.*/172.16-31.*) and confirms Tencent region/credentials present. Connectivity tests in `references/details.md`.",
    details_blurb="self-hosted → managed mapping, build & test, red-flag items.",
    verify_blurb="self-hosted-endpoint + Tencent-config scanner.",
-   domain_ref="onprem-to-tencent mapping tables (java/python/cpp).",
+   domain_ref="onprem-to-tencent mapping tables (java/python/cpp/go/javascript/csharp/php/ruby).",
    dialect="postgres", pg_parse="True",
-   target_detail="Tencent Cloud managed services: self-hosted MySQL/PG → TencentDB for MySQL / TDSQL PG (client lib unchanged; URL/creds/region); Kafka → CKafka (kafka-clients/kafka-python/librdkafka unchanged; bootstrap + SASL); Redis → TencentDB for Redis (jedis/lettuce/redis-py unchanged); ES → Tencent Cloud ES (client unchanged; endpoint); object store → COS (SDK swap); LB/CDN → CLB/CDN (control-plane only).",
+   target_detail='''Tencent Cloud managed services. Data-plane client libs usually stay the same -- only endpoint/credentials/region retarget; swap to a Tencent SDK only for COS and control-plane.
+
+### Self-hosted → managed mapping (cross-language)
+
+| Self-hosted | Tencent managed | what changes |
+|---|---|---|
+| MySQL / PG | TencentDB for MySQL / TDSQL PG | connection URL/creds/region; client lib unchanged |
+| Kafka | CKafka | bootstrap endpoints + SASL; kafka-clients/kafka-python/librdkafka unchanged |
+| Redis (standalone / sentinel / cluster) | TencentDB for Redis | host:port/creds; jedis/lettuce/redis-py unchanged; drop sentinel/cluster discovery → single host:port |
+| Elasticsearch | Tencent Cloud ES | endpoint; ES client unchanged |
+| RabbitMQ | TDMQ for RabbitMQ | host/vhost/user/password; amqp client unchanged |
+| MongoDB | TencentDB for MongoDB | connection string; driver unchanged |
+| Memcached | TencentDB for Redis | switch spymemcached → jedis/lettuce/redis-py (cache API swap) |
+| Solr | Tencent Cloud ES | switch solrj → ES client; index mapping |
+| ClickHouse | TencentCloud ClickHouse | host/port/creds; clickhouse-jdbc unchanged |
+| object store / MinIO / S3-compatible | COS | SDK swap to cos SDK + bucket/region |
+| NFS / local-disk file store | COS / CFS | file IO → cos SDK; small hot files keep local + CFS |
+| ZooKeeper / Consul / Nacos | TSE / keep on TKE | registry endpoint retarget; curator/consul/nacos unchanged |
+| Logstash / Kibana | CLS / Tencent Cloud ES | shipper output → CLS |
+| Prometheus / Grafana | TMP + Grafana | remote-write endpoint → TMP |
+| self-hosted SMS / mail relay | SMS / SES | switch gateway → tencentcloudapi.sms/ses |
+| cron / Quartz | SCF timer / TKE CronJob | deployment-level; keep scheduler code |
+
+Per-language client-lib names and the COS SDK swap code are in `../../domains/<lang>.md`.
+
+### Retarget rules (important)
+
+- **No self-hosted fallback default.** Never keep a self-hosted host as a fallback (`getOrDefault("DB_HOST", "localhost")`) -- the migration gate fails on any literal self-hosted endpoint. Use a `<tencentdb-host>` placeholder or require the env var.
+- **Inline-literal rule.** If endpoint/credentials are hardcoded inline in a source file (`new Jedis("localhost")`, `p.put("bootstrap.servers", "localhost:9092")`, `jdbc:...@127.0.0.1:1521`), edit THAT inline literal in place to the Tencent endpoint + auth and emit a `green` item on that source file. Do NOT mark it `blue`/"keep verbatim", and do NOT invent a new `application.yml`/`.env`/`kafka.properties` that doesn't exist in source -- the engine drops `build_changes` for non-existent files, so such a retarget silently never happens. `blue`/"keep verbatim" applies only to files with no inline self-hosted endpoint/credential literal.''',
    grading="Blue = middleware whose client lib + behavior are unchanged (Kafka/Redis/ES → just re-point); Green = endpoint/credential/region retarget, COS SDK swap, Oracle/MySQL → TencentDB connection change; Red = self-hosted features with no managed equivalent, custom middleware behavior not supported by the managed service.",
    build_test="Build per language; connectivity tests to each managed service (CKafka, Redis, TencentDB, COS STS round-trip); behavior parity vs the self-hosted baseline.",
    red_table="| self-hosted feature with no managed equivalent | keep on self-hosted or redesign |\n| custom middleware behavior unsupported by managed service | redesign or keep custom |",
-   uncertain="`// tmb-uncertain: <reason>` (Java/C++), `# tmb-uncertain: <reason>` (Python)",
+   uncertain="`// tmb-uncertain: <reason>` (Java/C++/Go/JS/C#/PHP), `# tmb-uncertain: <reason>` (Python/Ruby)",
    plan_recipe="onprem-to-tencent", plan_target="Tencent Cloud managed services + TencentDB",
    plan_strategy="Retarget connection config to managed services in build_changes; swap to COS SDK where needed; keep other client libs.",
    plan_build='[{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<tdsql-pg-host>:<port>/db; redis host → TencentDB for Redis host; kafka bootstrap → CKafka endpoints + SASL","rationale":"managed-service retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}]',
@@ -528,13 +614,13 @@ SKILLS = [
  ),
  dict(id="gcp-sdk-to-tencent",
    name="gcp-sdk-to-tencent",
-   description='This skill should be used when the user asks to "migrate GCP to Tencent Cloud", "replace google-cloud with COS", "convert GCP SDK to Tencent Cloud SDK", "move a Google Cloud app onto Tencent Cloud", or mentions GCP SDKs (google-cloud-storage / google-cloud-pubsub / google-cloud-compute / google-cloud-cpp) with a Tencent Cloud target. It replaces every GCP SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero GCP SDK references.',
+   description='This skill should be used when the user asks to "migrate GCP to Tencent Cloud", "replace google-cloud with COS", "convert GCP SDK to Tencent Cloud SDK", "move a Google Cloud app onto Tencent Cloud", or mentions GCP SDKs (google-cloud-storage / google-cloud-pubsub / google-cloud-compute / google-cloud-cpp / cloud.google.com/go / @google-cloud / Google.Cloud / google/cloud-storage / google-cloud-storage gem) with a Tencent Cloud target. It replaces every GCP SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero GCP SDK references.',
    target="Tencent Cloud SDK + TencentDB", domain_guide=CODE, scope="[application]", intensity="medium",
-   languages="[java, python, cpp]", domain_file="{java,python,cpp}.md",
-   purpose="Migrate application code (Java/Python/C++) from Google Cloud SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. Cloud Storage→COS, Pub/Sub→CMQ/CKafka, Cloud Functions→SCF, Cloud SQL→TencentDB, Firestore→TcaplusDB, BigQuery→CDW, IAM→CAM, Compute Engine→CVM, Cloud Load Balancing→CLB, Cloud CDN→CDN, Cloud DNS→DNSPod.",
+   languages="[java, python, cpp, go, javascript, csharp, php, ruby]", domain_file="{java,python,cpp,go,javascript,csharp,php,ruby}.md",
+   purpose="Migrate application code (Java/Python/C++/Go/JS/C#/PHP/Ruby) from Google Cloud SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. Cloud Storage→COS, Pub/Sub→CMQ/CKafka, Cloud Functions→SCF, Cloud SQL→TencentDB, Firestore→TcaplusDB, BigQuery→CDW, IAM→CAM, Compute Engine→CVM, Cloud Load Balancing→CLB, Cloud CDN→CDN, Cloud DNS→DNSPod.",
    when_to_use="- An application calling GCP services moving to Tencent Cloud.",
-   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp}.md` per file language. Each guide has a `GCP source mappings` table + Tencent SDK usage references; specifics in `references/details.md`.",
-   assess="scan for GCP SDK imports/calls (com.google.cloud, google.cloud, google-cloud-cpp) + Cloud SQL drivers; grade blue/green/red.",
+   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md` per file language. Each guide has a `GCP source mappings` table + Tencent SDK usage references; specifics in `references/details.md`.",
+   assess="scan for GCP SDK imports/calls (com.google.cloud, google.cloud, google-cloud-cpp, cloud.google.com/go, @google-cloud, Google.Cloud, google/cloud-storage, Google::Cloud) + Cloud SQL drivers; grade blue/green/red.",
    plan="emit plan.json; build_changes for pom.xml/requirements.txt/CMakeLists.txt + connection config; items per file.",
    transform="replace every GCP SDK call with its Tencent Cloud equivalent per the domain guide's SDK usage reference; **zero residual GCP SDK** in output.",
    heal="feed build errors back; never revert to the GCP SDK to clear an error.",
@@ -542,13 +628,32 @@ SKILLS = [
    verification="Run `scripts/verify.py <output-dir>` -- residual source-SDK hard gate (google.cloud/com.google.cloud/google-cloud-/oracle.jdbc/cx_Oracle/oracledb). Target: 0 hits. COS STS + TencentDB connectivity in `references/details.md`.",
    details_blurb="per-language GCP→Tencent mappings, build & test, red-flag items.",
    verify_blurb="residual source-SDK hard-gate scanner.",
-   domain_ref="GCP→Tencent mapping tables + Tencent SDK usage references (java/python/cpp).",
+   domain_ref="GCP→Tencent mapping tables + Tencent SDK usage references (java/python/cpp/go/javascript/csharp/php/ruby).",
    dialect="postgres", pg_parse="True",
-   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK; others via `tencentcloud-sdk-{java,python,cpp}`) + TencentDB (Cloud SQL MySQL/PG → TencentDB for MySQL / TDSQL PG via `org.postgresql`/psycopg/libpqxx). Region `us-central1`/... → `ap-*`; credentials `SecretId`/`SecretKey` (env `TENCENTCLOUD_SECRET_ID/KEY`).",
-   grading="Blue = Cloud SQL MySQL/PG → TencentDB for MySQL / TDSQL PG (connection change only); Green = Cloud Storage→COS, Pub/Sub→CMQ/CKafka, Cloud SQL→TencentDB, IAM→CAM, Compute Engine→CVM, Cloud LB→CLB, Cloud CDN→CDN, Cloud DNS→DNSPod, Cloud Monitoring→Monitor, Secret Manager→SSM, Memorystore→TencentDB for Redis; Red = Cloud Functions→SCF (handler rewrite), Firestore/Datastore→TcaplusDB (data-model gap), BigQuery→CDW (separate migration), Spanner→TDSQL (data-model), no-equivalent features, no-C++-SDK products.",
+   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK / `github.com/tencentyun/cos-go-sdk-v5` / `cos-nodejs-sdk-v5` / `Tencent.QCloud.Cos.Sdk` / `qcloud/cos-sdk-v5`; others via `tencentcloud-sdk-{java,python,cpp,go,javascript,csharp,php,ruby}`) + TencentDB (Cloud SQL MySQL/PG → TencentDB for MySQL / TDSQL PG via `org.postgresql`/psycopg/libpqxx). Region `us-central1`/... → `ap-*`; credentials `SecretId`/`SecretKey` (env `TENCENTCLOUD_SECRET_ID/KEY`).",
+   grading='''### Blue (keep verbatim / connection-only)
+- Cloud SQL MySQL/PG → TencentDB for MySQL / TDSQL PG — connection change only.
+
+### Green (auto-convert)
+- Cloud Storage → COS
+- Pub/Sub → CMQ / CKafka
+- Cloud SQL → TencentDB
+- IAM → CAM
+- Compute Engine → CVM; Cloud LB → CLB
+- Cloud CDN → CDN; Cloud DNS → DNSPod
+- Cloud Monitoring → Monitor; Secret Manager → SSM
+- Memorystore → TencentDB for Redis
+
+### Red (manual — preserve + `tmb-uncertain`)
+- Cloud Functions → SCF — handler/trigger rewrite
+- Firestore / Datastore → TcaplusDB — data-model gap (simple KV → Redis)
+- BigQuery → CDW/TCHouse — separate data-warehouse migration
+- Spanner → TDSQL — data-model redesign
+- no Tencent equivalent — keep behind flag
+- no C++ SDK for a product — HTTP API wrapper or move to Java/Python''',
    build_test="Build per language; COS STS round-trip; TencentDB connectivity; **residual source-SDK scan = 0**.",
    red_table="| Cloud Functions → SCF | handler/trigger rewrite |\n| Firestore/Datastore → TcaplusDB | data-model gap; manual review (simple KV → Redis) |\n| BigQuery → CDW/TCHouse | separate data-warehouse migration |\n| Spanner → TDSQL | data-model redesign |\n| no C++ SDK for a product | HTTP API wrapper or move to Java/Python |",
-   uncertain="`// tmb-uncertain: <reason>` (Java/C++), `# tmb-uncertain: <reason>` (Python)",
+   uncertain="`// tmb-uncertain: <reason>` (Java/C++/Go/JS/C#/PHP), `# tmb-uncertain: <reason>` (Python/Ruby)",
    plan_recipe="gcp-sdk-to-tencent", plan_target="Tencent Cloud SDK + TencentDB",
    plan_strategy="Switch deps + connection config first, then rewrite calls per file; zero residual GCP SDK.",
    plan_build='[{"file":"pom.xml","change":"remove google-cloud-storage; add com.qcloud:cos_api; google-cloud-sql-postgres → org.postgresql:postgresql","rationale":"SDK + DB driver switch","risk":"med"},{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<host>:<port>/db; driver → org.postgresql.Driver","rationale":"DB retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}]',
@@ -558,13 +663,13 @@ SKILLS = [
  ),
  dict(id="azure-sdk-to-tencent",
    name="azure-sdk-to-tencent",
-   description='This skill should be used when the user asks to "migrate Azure to Tencent Cloud", "replace Azure Blob with COS", "convert Azure SDK to Tencent Cloud SDK", "move an Azure app onto Tencent Cloud", or mentions Azure SDKs (azure-storage-blob / azure-identity / azure-mgmt-* / com.azure) with a Tencent Cloud target. It replaces every Azure SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero Azure SDK references.',
+   description='This skill should be used when the user asks to "migrate Azure to Tencent Cloud", "replace Azure Blob with COS", "convert Azure SDK to Tencent Cloud SDK", "move an Azure app onto Tencent Cloud", or mentions Azure SDKs (azure-storage-blob / azure-identity / azure-mgmt-* / com.azure / azure-sdk-for-go / @azure / Azure.Storage / Azure.Identity / MicrosoftAzure.Storage / azure-storage-blob gem) with a Tencent Cloud target. It replaces every Azure SDK call with its Tencent Cloud equivalent and retargets databases to TencentDB; output must contain zero Azure SDK references.',
    target="Tencent Cloud SDK + TencentDB", domain_guide=CODE, scope="[application]", intensity="medium",
-   languages="[java, python, cpp]", domain_file="{java,python,cpp}.md",
-   purpose="Migrate application code (Java/Python/C++) from Azure SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. Blob Storage→COS, Queue/Service Bus→CMQ, Event Hubs→CKafka, Azure Functions→SCF, Azure SQL→TencentDB, Cosmos DB→TcaplusDB, Entra ID→CAM, VM→CVM, Load Balancer→CLB, CDN→CDN, Azure DNS→DNSPod.",
+   languages="[java, python, cpp, go, javascript, csharp, php, ruby]", domain_file="{java,python,cpp,go,javascript,csharp,php,ruby}.md",
+   purpose="Migrate application code (Java/Python/C++/Go/JS/C#/PHP/Ruby) from Azure SDKs to Tencent Cloud SDKs and retarget databases to TencentDB. Blob Storage→COS, Queue/Service Bus→CMQ, Event Hubs→CKafka, Azure Functions→SCF, Azure SQL→TencentDB, Cosmos DB→TcaplusDB, Entra ID→CAM, VM→CVM, Load Balancer→CLB, CDN→CDN, Azure DNS→DNSPod.",
    when_to_use="- An application calling Azure services moving to Tencent Cloud.",
-   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp}.md` per file language. Each guide has an `Azure source mappings` table + Tencent SDK usage references; specifics in `references/details.md`.",
-   assess="scan for Azure SDK imports/calls (com.azure, azure.storage, azure.identity, azure-mgmt-, Microsoft.Azure) + Azure SQL drivers; grade blue/green/red.",
+   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md` per file language. Each guide has an `Azure source mappings` table + Tencent SDK usage references; specifics in `references/details.md`.",
+   assess="scan for Azure SDK imports/calls (com.azure, azure.storage, azure.identity, azure-mgmt-, Microsoft.Azure, azure-sdk-for-go, @azure, Azure.Storage, Azure.Identity, MicrosoftAzure.Storage, Azure::Storage) + Azure SQL drivers; grade blue/green/red.",
    plan="emit plan.json; build_changes for pom.xml/requirements.txt/CMakeLists.txt + connection config; items per file.",
    transform="replace every Azure SDK call with its Tencent Cloud equivalent per the domain guide's SDK usage reference; **zero residual Azure SDK** in output.",
    heal="feed build errors back; never revert to the Azure SDK to clear an error.",
@@ -572,13 +677,32 @@ SKILLS = [
    verification="Run `scripts/verify.py <output-dir>` -- residual source-SDK hard gate (com.azure/azure.storage/azure.identity/azure-mgmt-/com.microsoft.azure/oracle.jdbc/cx_Oracle/oracledb). Target: 0 hits. COS STS + TencentDB connectivity in `references/details.md`.",
    details_blurb="per-language Azure→Tencent mappings, build & test, red-flag items.",
    verify_blurb="residual source-SDK hard-gate scanner.",
-   domain_ref="Azure→Tencent mapping tables + Tencent SDK usage references (java/python/cpp).",
+   domain_ref="Azure→Tencent mapping tables + Tencent SDK usage references (java/python/cpp/go/javascript/csharp/php/ruby).",
    dialect="postgres", pg_parse="True",
-   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK; others via `tencentcloud-sdk-{java,python,cpp}`) + TencentDB (Azure SQL → TencentDB for SQL Server same-dialect, or TDSQL PG with T-SQL→PL/pgSQL; Azure DB for MySQL/PG → TencentDB for MySQL / TDSQL PG). Region `eastus`/... → `ap-*`; credentials `SecretId`/`SecretKey` (env `TENCENTCLOUD_SECRET_ID/KEY`).",
-   grading="Blue = Azure DB for MySQL/PG → TencentDB for MySQL / TDSQL PG (connection change only); Green = Blob Storage→COS, Queue/Service Bus→CMQ, Event Hubs→CKafka, Azure DB→TencentDB, VM→CVM, Load Balancer→CLB, CDN→CDN, Azure DNS→DNSPod, Azure Monitor→Monitor, Key Vault→SSM, Redis Cache→TencentDB for Redis; Red = Azure Functions→SCF (handler rewrite), Cosmos DB→TcaplusDB (data-model gap), Entra ID/AD→CAM (identity model differs), Azure SQL→TDSQL PG (T-SQL dialect conversion), no-equivalent features, no-C++-SDK products.",
+   target_detail="Tencent Cloud SDK (COS via `com.qcloud:cos_api` / `cos-python-sdk-v5` / COS C++ SDK / `github.com/tencentyun/cos-go-sdk-v5` / `cos-nodejs-sdk-v5` / `Tencent.QCloud.Cos.Sdk` / `qcloud/cos-sdk-v5`; others via `tencentcloud-sdk-{java,python,cpp,go,javascript,csharp,php,ruby}`) + TencentDB (Azure SQL → TencentDB for SQL Server same-dialect, or TDSQL PG with T-SQL→PL/pgSQL; Azure DB for MySQL/PG → TencentDB for MySQL / TDSQL PG). Region `eastus`/... → `ap-*`; credentials `SecretId`/`SecretKey` (env `TENCENTCLOUD_SECRET_ID/KEY`).",
+   grading='''### Blue (keep verbatim / connection-only)
+- Azure DB for MySQL/PG → TencentDB for MySQL / TDSQL PG — connection change only.
+
+### Green (auto-convert)
+- Blob Storage → COS
+- Queue / Service Bus → CMQ
+- Event Hubs → CKafka
+- Azure DB → TencentDB
+- VM → CVM; Load Balancer → CLB
+- CDN → CDN; Azure DNS → DNSPod
+- Azure Monitor → Monitor; Key Vault → SSM
+- Redis Cache → TencentDB for Redis
+
+### Red (manual — preserve + `tmb-uncertain`)
+- Azure Functions → SCF — handler/trigger rewrite
+- Cosmos DB → TcaplusDB — data-model gap (simple KV → Redis)
+- Entra ID / AD → CAM — identity model differs; redesign auth
+- Azure SQL → TDSQL PG — T-SQL → PL/pgSQL dialect conversion (use `sqlserver-to-tdsql-pg`)
+- no Tencent equivalent — keep behind flag
+- no C++ SDK for a product — HTTP API wrapper or move to Java/Python''',
    build_test="Build per language; COS STS round-trip; TencentDB connectivity; **residual source-SDK scan = 0**.",
    red_table="| Azure Functions → SCF | handler/trigger rewrite |\n| Cosmos DB → TcaplusDB | data-model gap; manual review (simple KV → Redis) |\n| Entra ID / AD → CAM | identity model differs; redesign auth |\n| Azure SQL → TDSQL PG | T-SQL → PL/pgSQL dialect conversion (use sqlserver-to-tdsql-pg skill) |\n| no C++ SDK for a product | HTTP API wrapper or move to Java/Python |",
-   uncertain="`// tmb-uncertain: <reason>` (Java/C++), `# tmb-uncertain: <reason>` (Python)",
+   uncertain="`// tmb-uncertain: <reason>` (Java/C++/Go/JS/C#/PHP), `# tmb-uncertain: <reason>` (Python/Ruby)",
    plan_recipe="azure-sdk-to-tencent", plan_target="Tencent Cloud SDK + TencentDB",
    plan_strategy="Switch deps + connection config first, then rewrite calls per file; zero residual Azure SDK.",
    plan_build='[{"file":"pom.xml","change":"remove azure-storage-blob; add com.qcloud:cos_api; mssql-jdbc → org.postgresql:postgresql","rationale":"SDK + DB driver switch","risk":"med"},{"file":"src/main/resources/application.yml","change":"datasource.url → jdbc:postgresql://<host>:<port>/db; driver → org.postgresql.Driver","rationale":"DB retarget","risk":"med"},{"file":".env","change":"add TENCENTCLOUD_SECRET_ID/SECRET_KEY; COS endpoint+region ap-guangzhou","rationale":"Tencent credentials + COS config","risk":"low"}]',
@@ -588,13 +712,13 @@ SKILLS = [
  ),
  dict(id="lang-modernize",
    name="lang-modernize",
-   description='This skill should be used when the user asks to "upgrade Java 8 to 17/21", "migrate Python 2 to 3", "modernize C++ to C++17/20", "replace javax with jakarta", or wants a language-version upgrade with no cloud migration. It upgrades Java 8/11→17/21 (javax→jakarta, deprecated APIs, JUnit4→5), Python 2→3 (print/exceptions/iteritems/unicode, modern idioms), or C++03/11→17/20 (smart pointers, std::array/format, constexpr, enum class). Pair with a cloud recipe when also migrating to Tencent Cloud.',
+   description='This skill should be used when the user asks to "upgrade Java 8 to 17/21", "migrate Python 2 to 3", "modernize C++ to C++17/20", "modernize Go to 1.21/1.22", "modernize Node.js to 20 / TypeScript strict", "migrate .NET Framework to .NET 8", "upgrade PHP 5 to 8", "upgrade Ruby 2 to 3", "replace javax with jakarta", or wants a language-version upgrade with no cloud migration. It upgrades Java 8/11→17/21 (javax→jakarta, deprecated APIs, JUnit4→5), Python 2→3 (print/exceptions/iteritems/unicode, modern idioms), C++03/11→17/20 (smart pointers, std::array/format, constexpr, enum class), Go 1.16→1.21/1.22 (ioutil→io/os, rand.Seed removal, interface{}→any, generics, slices/maps stdlib), Node.js/TypeScript (callbacks→async/await, var→const/let, Node 14→20, TS strict), .NET Framework→.NET 8 (Web.config→appsettings.json, EF6→EF Core, async/await), PHP 5→8 (mysql_*→mysqli/PDO, typed properties, match, nullsafe), or Ruby 2→3 (keyword-arg separation, frozen strings, pattern matching). Pair with a cloud recipe when also migrating to Tencent Cloud.',
    target="newer language version (same language)", domain_guide=CODE, scope="[application]", intensity="medium",
-   languages="[java, python, cpp]", domain_file="{java,python,cpp}.md",
+   languages="[java, python, cpp, go, javascript, csharp, php, ruby]", domain_file="{java,python,cpp,go,javascript,csharp,php,ruby}.md",
    purpose="Upgrade application code language version with no cloud migration. When cloud migration is also in scope, use `aws-sdk-to-tencent` / `aliyun-sdk-to-tencent` / `onprem-to-tencent` instead (those carry language upgrades incidentally where needed).",
    when_to_use="- A language-version upgrade **without** cloud migration.",
-   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp}.md` per file language. Each guide has a `Language-version upgrade` section; specifics in `references/details.md`.",
-   assess="scan for language-version markers (Java 8 source, Py2 print, C++03/11 idioms); grade blue/green/red.",
+   procedure_note="The CLI injects the matching `../../domains/{java,python,cpp,go,javascript,csharp,php,ruby}.md` per file language. Each guide has a `Language-version upgrade` section; specifics in `references/details.md`.",
+   assess="scan for language-version markers (Java 8 source, Py2 print, C++03/11 idioms, Go ioutil/rand.Seed/interface{}, Scala JavaConverters, Node callbacks/var, .NET Framework Web.config/EF6, PHP 5 mysql_*/ereg, Ruby 2 keyword-args); grade blue/green/red.",
    plan="emit plan.json; build_changes for CMake `CMAKE_CXX_STANDARD 20` / pom `java.version`; items per file.",
    transform="apply the version-upgrade mappings per file by level; preserve behavior.",
    heal="feed build errors back; never revert to the old language construct to clear an error.",
@@ -602,16 +726,37 @@ SKILLS = [
    verification="Run `scripts/verify.py <output-dir>` -- runs the per-language build (mvn/compileall/cmake) and reports pass/fail. No source-SDK scan (not a cloud recipe). Behavior parity in `references/details.md`.",
    details_blurb="per-language upgrade mappings, build & test, red-flag items.",
    verify_blurb="per-language build runner.",
-   domain_ref="Language-version upgrade sections (java/python/cpp).",
+   domain_ref="Language-version upgrade sections (java/python/cpp/go/javascript/csharp/php/ruby).",
    dialect="postgres", pg_parse="True",
-   target_detail="Newer language version, same language: Java 8/11 → 17/21; Python 2 → 3; C++ 03/11 → 17/20.",
-   grading="Blue = already-modern code; Green = Java (javax→jakarta, `new Integer()`→`Integer.valueOf()`, `BigDecimal.ROUND_*`→`RoundingMode`, `sun.misc.BASE64Encoder`→`java.util.Base64`, JUnit4→5, text blocks/var/switch/record), Python (print stmt→fn, `except E,e`→`except E as e`, iteritems/has_key→items/in, unicode/basestring→str, urllib2→urllib.request, xrange→range, drop six/__future__; f-strings/pathlib/dataclasses/type hints/asyncio.run), C++ (new/delete→make_unique/make_shared, C arrays→std::array/vector, printf→std::format, macro constants→constexpr, typedef→using, NULL→nullptr, auto_ptr→unique_ptr, enum→enum class, strcpy→std::string, gettimeofday→chrono, bind→lambda; CMake CMAKE_CXX_STANDARD 20); Red = behavior-changing deprecations, ABI breaks affecting public headers (C++), Py2/Py3 semantic differences.",
-   build_test="Build with the new standard (`mvn -q compile` with java.version 21; `python -m compileall -q`; `cmake --build` with `CMAKE_CXX_STANDARD 20`); unit tests; **behavior parity**.",
-   red_table="| behavior-changing deprecation | manual rewrite |\n| C++ ABI / public-header break | keep ABI or plan rebuild of dependents |\n| Py2/Py3 semantic difference | manual verification |",
-   uncertain="`// tmb-uncertain: <reason>` (Java/C++), `# tmb-uncertain: <reason>` (Python)",
+   target_detail="Newer language version, same language: Java 8/11 → 17/21; Python 2 → 3; C++ 03/11 → 17/20; Go 1.16 → 1.21/1.22; Node.js 14/16 → 20 / TypeScript strict; .NET Framework 4.x → .NET 8; PHP 5 → 8; Ruby 2 → 3; Kotlin 1.x → 2.x; Scala 2.12 → 2.13/3.",
+   grading='''### Blue (already modern)
+- Code already on the target version with modern idioms.
+
+### Green (auto-convert, per language)
+- **Java 8/11 → 17/21**: `javax`→`jakarta`; `new Integer()`→`Integer.valueOf()`; `BigDecimal.ROUND_*`→`RoundingMode`; `sun.misc.BASE64Encoder`→`java.util.Base64`; JUnit4→5; adopt text blocks / `var` / enhanced `switch` / `record`.
+- **Python 2 → 3**: `print` stmt→fn; `except E,e`→`except E as e`; `iteritems`/`has_key`→`items`/`in`; `unicode`/`basestring`→`str`; `urllib2`→`urllib.request`; `xrange`→`range`; drop `six`/`__future__`; adopt f-strings / pathlib / dataclasses / type hints / `asyncio.run`.
+- **C++ 03/11 → 17/20**: `new`/`delete`→`make_unique`/`make_shared`; C arrays→`std::array`/`vector`; `printf`→`std::format`; macro constants→`constexpr`; `typedef`→`using`; `NULL`→`nullptr`; `auto_ptr`→`unique_ptr`; `enum`→`enum class`; `strcpy`→`std::string`; `gettimeofday`→`chrono`; `bind`→lambda; CMake `CMAKE_CXX_STANDARD 20`.
+- **Go 1.16 → 1.21/1.22**: `ioutil.*`→`os`/`io`; `rand.Seed`→`math/rand/v2` or `rand.NewSource`; `interface{}`→`any`; adopt generics; `errors.As/Is/Join`; `slices`/`maps` stdlib; `log/slog`; bump `go` directive in go.mod.
+- **Node.js / TypeScript**: callbacks→`async`/`await`; `var`→`const`/`let`; CJS→ESM `import`; Node 14→20; TS `strict`; `any`→concrete types; `?.`/`??`; drop `request`/`mkdirp` for stdlib `fetch`/`fs.promises`.
+- **.NET Framework → .NET 8**: `Web.config`→`appsettings.json`+`IConfiguration`; `ApiController`→`ControllerBase`; EF6→EF Core; `ConfigurationManager`→options pattern; nullable refs; `record`/top-level statements; end-to-end `async`/`await`.
+- **PHP 5 → 8**: `mysql_*`→`mysqli`/PDO; `ereg`→`preg`; `create_function`→closures; typed properties; `match`; named args; `readonly`; `?->`; `str_contains`.
+- **Ruby 2 → 3**: keyword-arg separation; frozen-string-literals; pattern matching; `filter_map`; rightward assignment; Sorbet/RBS.
+
+### Red (manual — preserve + `tmb-uncertain`)
+- behavior-changing deprecations
+- C++ ABI breaks affecting public headers — keep ABI or plan rebuild of dependents
+- Py2/Py3 semantic differences
+- Go `math/rand` seeding semantics changes (pre-1.20 global seed vs auto-seeded)
+- .NET Framework Windows-only APIs (`System.Drawing`/registry/WCF), WebForms/EDMX — cross-platform replacement or separate rewrite
+- PHP 7/8 breaking changes (`each`/`create_function`/removed exts)
+- Ruby 3 keyword-arg breakage — explicit `**` hash
+- Scala 3 macro/implicit-search breaks''',
+   build_test="Build with the new standard (`mvn -q compile` with java.version 21; `python -m compileall -q`; `cmake --build` with `CMAKE_CXX_STANDARD 20`; `go build ./...` with go.mod `go 1.21`; `npm run build`/`tsc --noEmit` with Node 20; `dotnet build` with `net8.0`; `php -l` / `composer test`; `ruby -c` / `bundle exec rake`); unit tests; **behavior parity**.",
+   red_table="| behavior-changing deprecation | manual rewrite |\n| C++ ABI / public-header break | keep ABI or plan rebuild of dependents |\n| Py2/Py3 semantic difference | manual verification |\n| Go math/rand seeding semantics | manual verification (pre-1.20 global seed vs auto-seeded) |\n| .NET Framework Windows-only APIs / WebForms / EDMX | cross-platform replacement or separate rewrite |\n| PHP 7/8 breaking change (each/create_function/removed ext) | manual rewrite |\n| Ruby 3 keyword-argument breakage | manual fix (explicit `**` hash) |\n| Scala 3 macro / implicit-search break | manual port |",
+   uncertain="`// tmb-uncertain: <reason>` (Java/C++/Go/JS/C#/PHP), `# tmb-uncertain: <reason>` (Python/Ruby)",
    plan_recipe="lang-modernize", plan_target="Java 21",
    plan_strategy="Upgrade language version per file; update build config; preserve behavior.",
-   plan_build='[{"file":"pom.xml","change":"java.version 8 → 21; spring-boot-starter-parent → 3.2 (javax → jakarta)","rationale":"Java version + Jakarta EE","risk":"med"},{"file":"CMakeLists.txt","change":"set(CMAKE_CXX_STANDARD 20)","rationale":"C++20","risk":"low"}]',
+   plan_build='[{"file":"pom.xml","change":"java.version 8 → 21; spring-boot-starter-parent → 3.2 (javax → jakarta)","rationale":"Java version + Jakarta EE","risk":"med"},{"file":"CMakeLists.txt","change":"set(CMAKE_CXX_STANDARD 20)","rationale":"C++20","risk":"low"},{"file":"go.mod","change":"go 1.16 → 1.21","rationale":"Go version bump","risk":"low"},{"file":"package.json","change":"engines.node 14 → 20; typescript target/lib → ES2022; enable strict mode","rationale":"Node/TS version bump","risk":"med"}]',
    plan_items='[{"path":"src/main/java/com/x/Foo.java","language":"java","obj_type":"file","scope":"application","level":"green","change":"javax.persistence → jakarta.persistence; new Integer() → Integer.valueOf(); BigDecimal.ROUND_DOWN → RoundingMode.DOWN; multi-line string → text block","rationale":"Java 8 → 21 upgrade","risk":"low","est_lines":10,"depends_on":["pom.xml"],"notes":""}]',
    plan_risks='[{"severity":"med","level":"red","scope":"application","point":"public C++ header changes ABI (shared_ptr in API)","min_human_step":"Plan rebuild of downstream dependents; tmb preserves + tmb-uncertain"}]',
    plan_heal='{"build":"mvn -q compile","test":"mvn test","rounds":2}',

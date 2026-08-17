@@ -1,0 +1,9 @@
+{
+  "name": "acme/order-service",
+  "description": "Order-processing service on AWS (S3 + SQS + Oracle)",
+  "type": "project",
+  "require": {
+    "php": ">=7.4",
+    "aws/aws-sdk-php": "^3.280"
+  }
+}

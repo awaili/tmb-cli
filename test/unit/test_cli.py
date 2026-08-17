@@ -1,8 +1,10 @@
 """tmb.cli: argparse surface + command dispatch (no real gateway)."""
+import argparse
 import io
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -21,10 +23,14 @@ def test_parser_has_all_subcommands():
             "run", "report", "restore", "resume"} <= names
 
 
-def test_parser_requires_recipe_on_phases():
+def test_parser_requires_recipe_on_phases(capsys):
     for cmd in ("assess", "plan", "run"):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as e:
             cli.build_parser().parse_args([cmd, "path"])
+        # argparse rejection (code 2) specifically naming --recipe, not just any
+        # SystemExit that a different required-arg change could trigger
+        assert e.value.code == 2
+        assert "recipe" in capsys.readouterr().err.lower()
 
 
 def test_help_exits_zero():
@@ -51,7 +57,7 @@ def test_cmd_skills_list(capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert "aws-sdk-to-tencent" in out
-    assert "[java,python,cpp]" in out
+    assert "[java,python,cpp,go,javascript,csharp,php,ruby]" in out
 
 
 def test_cmd_skills_show(capsys):
@@ -109,7 +115,12 @@ def test_cmd_config_use_tokenhub_switches(cfg_isolated, capsys):
 
 def test_cmd_config_use_preserves_api_key(cfg_isolated, capsys):
     cli.main(["config", "set", "api_key", "sk-x"])
+    capsys.readouterr()
     cli.main(["config", "use", "tokenhub"])
+    out = capsys.readouterr().out
+    # api_key is set -> the "no api_key set" warning must NOT fire (the negative
+    # case is tested in test_cmd_config_use_tokenhub_warns_no_apikey)
+    assert "no api_key set" not in out
     assert config.get("api_key") == "sk-x"
     cli.main(["config", "use", "local"])
     assert config.get("api_key") == "sk-x"
@@ -236,3 +247,278 @@ def test_cmd_transform_no_job(capsys, tmp_path, monkeypatch):
     rc = cli.main(["transform", "."])
     assert rc == 1
     assert "no plan.json found" in capsys.readouterr().err
+
+
+# --- _confirm_apply ---
+
+def _ns(**kw):
+    ns = argparse.Namespace(apply=True, yes=False)
+    for k, v in kw.items():
+        setattr(ns, k, v)
+    return ns
+
+
+def test_confirm_apply_no_apply_flag_returns_true():
+    ns = _ns(apply=False)
+    assert cli._confirm_apply(ns) is True
+
+
+def test_confirm_apply_yes_skips_prompt(monkeypatch):
+    def boom(*a):
+        raise AssertionError("input() should not be called with --yes")
+    monkeypatch.setattr("builtins.input", boom)
+    ns = _ns(apply=True, yes=True)
+    assert cli._confirm_apply(ns) is True
+
+
+def test_confirm_apply_yes_answer(monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda *a: "y")
+    ns = _ns(apply=True, yes=False)
+    assert cli._confirm_apply(ns) is True
+
+
+def test_confirm_apply_no_answer_declines(monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda *a: "n")
+    ns = _ns(apply=True, yes=False)
+    assert cli._confirm_apply(ns) is False
+    assert "apply declined" in capsys.readouterr().out
+
+
+def test_confirm_apply_eof_declines(monkeypatch, capsys):
+    def boom(*a):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", boom)
+    ns = _ns(apply=True, yes=False)
+    assert cli._confirm_apply(ns) is False
+
+
+# --- _resolve_plan_and_skill ---
+
+def _args_ns(**kw):
+    base = dict(path=".", plan=None, job=None, recipe=None, out=None, model=None,
+                apply=False, yes=False, agent=False)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def test_resolve_plan_and_skill_explicit_plan(tmp_path, monkeypatch):
+    job = tmp_path / "job"
+    job.mkdir()
+    plan_obj = {"recipe": "aws-sdk-to-tencent", "items": []}
+    (job / "plan.json").write_text(json.dumps(plan_obj))
+    args = _args_ns(plan=str(job / "plan.json"))
+    skill, p, jdir = cli._resolve_plan_and_skill(args)
+    assert skill and skill["id"] == "aws-sdk-to-tencent"
+    assert p["recipe"] == "aws-sdk-to-tencent"
+    assert Path(jdir) == job
+
+
+def test_resolve_plan_and_skill_missing_plan_file(capsys, tmp_path):
+    args = _args_ns(plan=str(tmp_path / "nope.json"))
+    assert cli._resolve_plan_and_skill(args) == (None, None, None)
+    assert "plan file not found" in capsys.readouterr().err
+
+
+def test_resolve_plan_and_skill_plan_with_unknown_recipe(capsys, tmp_path):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "plan.json").write_text(json.dumps({"recipe": "does-not-exist"}))
+    args = _args_ns(plan=str(job / "plan.json"))
+    assert cli._resolve_plan_and_skill(args) == (None, None, None)
+    assert "unknown skill/recipe" in capsys.readouterr().err
+
+
+def test_resolve_plan_and_skill_no_job_dir(capsys, tmp_path, monkeypatch):
+    # no --plan, no --job, and no .tmb/out under cwd
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "nope"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: None)
+    args = _args_ns()
+    assert cli._resolve_plan_and_skill(args) == (None, None, None)
+    assert "no plan.json found" in capsys.readouterr().err
+
+
+# --- _resolve_job ---
+
+def test_resolve_job_full_path_with_need(tmp_path, monkeypatch):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "transform.json").write_text("{}")
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "out"))
+    assert cli._resolve_job(str(job), need="transform.json") == job
+
+
+def test_resolve_job_timestamp_under_out(tmp_path, monkeypatch):
+    base = tmp_path / "out"
+    job = base / "20260101-000000"
+    job.mkdir(parents=True)
+    (job / "transform.json").write_text("{}")
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(base))
+    assert cli._resolve_job("20260101-000000", need="transform.json") == job
+
+
+def test_resolve_job_falls_back_to_latest(tmp_path, monkeypatch):
+    base = tmp_path / "out"
+    job = base / "20260101-000000"
+    job.mkdir(parents=True)
+    (job / "plan.json").write_text("{}")
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(base))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: job)
+    assert cli._resolve_job(None, need="plan.json") == job
+
+
+def test_resolve_job_none_when_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "nope"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: None)
+    assert cli._resolve_job(None, need="transform.json") is None
+
+
+# --- cmd_transform via --plan (happy + verify-fail rc=2) ---
+
+def _write_job(tmp_path, verify_ok=True):
+    job = tmp_path / "job"
+    job.mkdir()
+    plan_obj = {"recipe": "aws-sdk-to-tencent", "target": "T", "scope": [],
+                "items": [{"path": "src/up.py", "language": "python",
+                           "obj_type": "file", "level": "green", "change": "x"}],
+                "build_changes": [], "risks": [], "heal": {}}
+    (job / "plan.json").write_text(json.dumps(plan_obj))
+    return job
+
+
+def test_cmd_transform_with_explicit_plan(tmp_path, capsys, monkeypatch):
+    job = _write_job(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "up.py").write_text("import boto3\n")
+    monkeypatch.setattr("tmb.transform.llm.ask",
+                        lambda s, u, **kw: ("from qcloud_cos import CosS3Client\n", {"prompt_tokens": 1, "completion_tokens": 1}))
+    # the aws-sdk-to-tencent skill has a real verify.py (residual-SDK scan) — it
+    # runs (not skipped) and passes on the clean qcloud_cos output. cmd_transform
+    # ignores -o (job dir comes from --plan's parent), so it's omitted.
+    rc = cli.main(["transform", str(tmp_path), "--plan", str(job / "plan.json")])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "verify=PASS" in out
+    # distinguish "verify ran and passed" from "verify skipped (ok=True)": read
+    # the persisted state and the migrated file actually landed in out/.
+    st = json.loads((job / "transform.json").read_text())
+    assert st["verify"]["skipped"] is False
+    assert st["verify"]["ok"] is True
+    assert "qcloud_cos" in (job / "out" / "src" / "up.py").read_text()
+
+
+def test_cmd_transform_verify_fail_returns_rc2(tmp_path, capsys, monkeypatch):
+    job = _write_job(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "up.py").write_text("import boto3\n")
+    monkeypatch.setattr("tmb.transform.llm.ask",
+                        lambda s, u, **kw: ("from qcloud_cos import CosS3Client\n", {"prompt_tokens": 1, "completion_tokens": 1}))
+    # force verify gate to fail (and not be skipped)
+    monkeypatch.setattr("tmb.transform._run_verify",
+                        lambda skill, out_root, **kw: {"ok": False, "output": "residual boto3", "skipped": False})
+    rc = cli.main(["transform", str(tmp_path), "--plan", str(job / "plan.json"),
+                   "-o", str(job)])
+    assert rc == 2  # verify FAIL -> exit code 2
+    err = capsys.readouterr().err
+    assert "verification gate FAILED" in err
+
+
+def test_cmd_transform_llm_error_returns_rc1(tmp_path, capsys, monkeypatch):
+    from tmb.llm import LLMError
+    job = _write_job(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "up.py").write_text("import boto3\n")
+    monkeypatch.setattr("tmb.transform.llm.ask",
+                        lambda s, u, **kw: (_ for _ in ()).throw(LLMError("boom")))
+    rc = cli.main(["transform", str(tmp_path), "--plan", str(job / "plan.json"),
+                   "-o", str(job)])
+    assert rc == 1
+    assert "LLM error: boom" in capsys.readouterr().err
+
+
+# --- restore / report / resume error paths ---
+
+def test_cmd_restore_no_job(capsys, tmp_path, monkeypatch):
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "nope"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: None)
+    rc = cli.main(["restore"])
+    assert rc == 1
+    assert "no transform.json" in capsys.readouterr().err
+
+
+def test_cmd_restore_no_backup_recorded(capsys, tmp_path, monkeypatch):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "transform.json").write_text(json.dumps({"src_root": str(tmp_path)}))
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: job)
+    rc = cli.main(["restore"])
+    assert rc == 1
+    assert "no backup recorded" in capsys.readouterr().err
+
+
+def test_cmd_restore_from_backup(tmp_path, capsys, monkeypatch):
+    """A job whose transform.json records a real backup dir restores source from it."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "up.py").write_text("MIGRATED\n")  # current (post-apply) state
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    (backup / "up.py").write_text("ORIGINAL\n")
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "transform.json").write_text(json.dumps(
+        {"src_root": str(src), "backup": str(backup)}))
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: job)
+    rc = cli.main(["restore"])
+    assert rc == 0
+    assert (src / "up.py").read_text() == "ORIGINAL\n"
+    assert "restore complete" in capsys.readouterr().out
+
+
+def test_cmd_report_no_job(capsys, tmp_path, monkeypatch):
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "nope"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: None)
+    rc = cli.main(["report"])
+    assert rc == 1
+    assert "no job found" in capsys.readouterr().err
+
+
+def test_cmd_report_no_transform_json(capsys, tmp_path, monkeypatch):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "plan.json").write_text(json.dumps({"recipe": "aws-sdk-to-tencent"}))
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: job)
+    rc = cli.main(["report"])
+    assert rc == 1
+    assert "no transform.json" in capsys.readouterr().err
+
+
+def test_cmd_resume_no_transcript(capsys, tmp_path, monkeypatch):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "plan.json").write_text(json.dumps({"recipe": "aws-sdk-to-tencent"}))
+    (job / "transform.json").write_text(json.dumps({"src_root": str(tmp_path), "out_root": str(tmp_path)}))
+    monkeypatch.setattr("tmb.cli.fsutil.OUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr("tmb.cli.fsutil.latest_job", lambda: job)
+    rc = cli.main(["resume"])
+    assert rc == 1
+    assert "no agent_transcript.json" in capsys.readouterr().err
+
+
+# --- skills list empty / models no models advertised ---
+
+def test_cmd_skills_list_empty(capsys, monkeypatch):
+    monkeypatch.setattr("tmb.cli.sk_mod.list_skills", lambda: [])
+    rc = cli.main(["skills", "list"])
+    assert rc == 1
+    assert "no skills found" in capsys.readouterr().err
+
+
+def test_cmd_models_no_models_advertised(cfg_isolated, capsys, monkeypatch):
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, **kw: io.BytesIO(json.dumps({"data": []}).encode()))
+    rc = cli.main(["models"])
+    assert rc == 0
+    assert "(no models advertised" in capsys.readouterr().out

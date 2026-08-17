@@ -4,7 +4,7 @@
   "scope": ["application"],
   "strategy": "Upgrade language version per file; update build config; preserve behavior.",
   "order": ["deps", "source", "tests"],
-  "build_changes": [{"file":"pom.xml","change":"java.version 8 → 21; spring-boot-starter-parent → 3.2 (javax → jakarta)","rationale":"Java version + Jakarta EE","risk":"med"},{"file":"CMakeLists.txt","change":"set(CMAKE_CXX_STANDARD 20)","rationale":"C++20","risk":"low"}],
+  "build_changes": [{"file":"pom.xml","change":"java.version 8 → 21; spring-boot-starter-parent → 3.2 (javax → jakarta)","rationale":"Java version + Jakarta EE","risk":"med"},{"file":"CMakeLists.txt","change":"set(CMAKE_CXX_STANDARD 20)","rationale":"C++20","risk":"low"},{"file":"go.mod","change":"go 1.16 → 1.21","rationale":"Go version bump","risk":"low"},{"file":"package.json","change":"engines.node 14 → 20; typescript target/lib → ES2022; enable strict mode","rationale":"Node/TS version bump","risk":"med"}],
   "items": [{"path":"src/main/java/com/x/Foo.java","language":"java","obj_type":"file","scope":"application","level":"green","change":"javax.persistence → jakarta.persistence; new Integer() → Integer.valueOf(); BigDecimal.ROUND_DOWN → RoundingMode.DOWN; multi-line string → text block","rationale":"Java 8 → 21 upgrade","risk":"low","est_lines":10,"depends_on":["pom.xml"],"notes":""}],
   "risks": [{"severity":"med","level":"red","scope":"application","point":"public C++ header changes ABI (shared_ptr in API)","min_human_step":"Plan rebuild of downstream dependents; tmb preserves + tmb-uncertain"}],
   "heal": {"build":"mvn -q compile","test":"mvn test","rounds":2}

@@ -1,6 +1,6 @@
 # tmb — Tencent Cloud migration CLI
 
-A local CLI that calls an LLM to migrate **application code (Java / Python / C++)** and **SQL / stored procedures** onto **Tencent Cloud**: code → Tencent Cloud SDK + TencentDB, SQL → TDSQL for PostgreSQL (formerly TBase) / TDSQL-C / TencentDB for MySQL.
+A local CLI that calls an LLM to migrate **application code (Java / Python / C++ / Go / JavaScript / C# / PHP / Ruby)** and **SQL / stored procedures** onto **Tencent Cloud**: code → Tencent Cloud SDK + TencentDB, SQL → TDSQL for PostgreSQL (formerly TBase) / TDSQL-C / TencentDB for MySQL. Kotlin & Scala (JVM) migrate via the Java guide.
 
 The engine speaks the OpenAI Chat Completions protocol (`/v1/chat/completions` + `Authorization: Bearer`), so it works against **any OpenAI-compatible gateway**. Two backends ship as presets:
 
@@ -12,7 +12,7 @@ The engine speaks the OpenAI Chat Completions protocol (`/v1/chat/completions` +
 ```
 tmb-cli/
   prompts/      # shared engine — six phase prompts (00–06) + system prompt
-  domains/      # shared knowledge — source→target mapping tables (sql/java/python/cpp)
+  domains/      # shared knowledge — source→target mapping tables (sql/java/python/cpp/go/javascript/csharp/php/ruby)
   skills/       # recipe skills — one SKILL.md per migration recipe (the invocation unit)
   tools/        # build tooling — gen_skills.py generates 11 of the 13 skills
   tmb/          # CLI code (engine: LLM client, phase orchestration, skill loader, inventory)
@@ -160,24 +160,26 @@ so `tmb resume` rehydrates from the compacted state and continues.
 
 Two layers, both offline-friendly:
 
-- **Unit suite** (`test/unit/`, 117 tests, `pytest`) — fast and deterministic, no LLM needed.
+- **Unit suite** (`test/unit/`, 132 tests, `pytest`) — fast and deterministic, no LLM needed.
   Covers every engine module (`config`, `prompts`, `skills`, `inventory`, `fsutil`, `plan`,
   `transform`, `memory`, `agent`, `cli`) plus a threaded **fake OpenAI-compatible gateway**
   that drives the real `bin/tmb` binary through a full `run` — assess → plan → transform →
   verify → report → restore — with canned per-phase replies. All LLM calls are mocked or
   scripted; the only subprocesses are the CLI itself and the skills' `verify.py`.
-- **E2E harness** (`test/run_tests.py`) — 23 before-migration demo projects covering every
-  source cloud (AWS/Azure/GCP/Alibaba) × language (Java/Python/C++) and every SQL dialect
-  (Oracle/T-SQL/MySQL), plus on-prem re-platforming demos (`onprem-py-app` MySQL/Redis/Kafka/
-  ES/Celery/MinIO, `onprem-java-kafka` → CKafka, `onprem-py-mq` RabbitMQ/MongoDB). Runs
-  `tmb run` against the real gateway on each (concurrently) and asserts deliverables, plan
-  recipe, the verify gate, and source-marker-gone / target-marker-present in `out/`.
+- **E2E harness** (`test/run_tests.py`) — 28 before-migration demo projects covering every
+  source cloud (AWS/Azure/GCP/Alibaba) × language (Java/Python/C++/Go/JS/C#/PHP/Ruby) and every
+  SQL dialect (Oracle/T-SQL/MySQL), plus on-prem re-platforming demos (`onprem-py-app`
+  MySQL/Redis/Kafka/ES/Celery/MinIO, `onprem-java-kafka` → CKafka, `onprem-py-mq`
+  RabbitMQ/MongoDB). The Go/JS/C#/PHP/Ruby demos (`*-aws-order`) are longer business-logic
+  files (order pipeline: S3 receipts, SQS events, Oracle persistence, tiered pricing).
+  Runs `tmb run` against the real gateway on each (concurrently) and asserts deliverables,
+  plan recipe, the verify gate, and source-marker-gone / target-marker-present in `out/`.
 
 ```
-python3 -m pytest                      # 117/117 expected; no gateway required
-python3 test/run_tests.py              # 23/23 expected; set TMB_TEST_WORKERS=N to tune concurrency
+python3 -m pytest                      # 132/132 expected; no gateway required
+python3 test/run_tests.py              # 28/28 expected; set TMB_TEST_WORKERS=N to tune concurrency
 ```
 
-Run results (real gateway): **23/23 passed** — every demo's `out/` is free of source SDK/dialect
+Run results (real gateway): **28/28 passed** — every demo's `out/` is free of source SDK/dialect
 markers and contains the Tencent target (COS / TDSQL-PG / PL/pgSQL / CKafka / TDMQ). Job
 outputs land in `test/.jobs/` (gitignored).

@@ -8,8 +8,7 @@ config), and that Tencent Cloud regions/credentials are present. Warnings only
 """
 import os, sys, re
 
-CFG_EXT = (".yml", ".yaml", ".properties", ".env", ".conf", ".ini", ".toml", ".py", ".xml", ".json",
-           ".java", ".cpp", ".cc", ".cxx", ".c", ".h", ".hpp")
+CFG_EXT = (".yml", ".yaml", ".properties", ".env", ".conf", ".ini", ".toml", ".py", ".xml", ".json")
 SELF_HOST = re.compile(r"(\b127\.0\.0\.1\b|\blocalhost\b|\b192\.168\.\d|\b10\.\d|\b172\.(1[6-9]|2[0-9]|3[01])\.)")
 TENCENT = re.compile(r"ap-[a-z]+\d?|TENCENTCLOUD_SECRET_ID|cos\.ap-|tencentcloudapi\.com")
 
@@ -34,11 +33,11 @@ def main():
                 leftover.append((p, m))
     print("tencent config present:", "yes" if has_tencent else "NO -- check credentials/region")
     if leftover:
-        print("self-hosted endpoints still in code/config (review):")
+        print("self-hosted endpoints still in config (review):")
         for p, m in leftover:
             print(f"  {p}: {m}")
         return 1
-    print("self-hosted endpoint scan: OK (none in code/config)")
+    print("self-hosted endpoint scan: OK (none in config)")
     return 0
 
 

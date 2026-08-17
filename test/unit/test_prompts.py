@@ -1,5 +1,6 @@
 """tmb.prompts: prompt loading, placeholder filling, fence stripping, JSON extraction."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -56,6 +57,17 @@ def test_fill_missing_placeholder_key_noop():
     assert out == "hi {{X}}"
 
 
+def test_fill_coerces_non_string_values():
+    """Ints/paths are stringified; literal {{ }} not in kw is left alone."""
+    out = prompts.fill("n={{N}} p={{P}}", N=42, P=Path("/x"))
+    assert out == "n=42 p=/x"
+
+
+def test_fill_repeated_placeholders_all_replaced():
+    out = prompts.fill("{{X}} and {{X}} again", X="ok")
+    assert out == "ok and ok again"
+
+
 # --- strip_fences ---
 
 def test_strip_fences_whole_output():
@@ -71,6 +83,15 @@ def test_strip_fences_no_fence_passthrough():
 def test_strip_fences_preserves_trailing_newline():
     assert prompts.strip_fences("```\nx\n```\n") == "x\n"
     assert prompts.strip_fences("```\nx\n```") == "x"
+
+
+def test_strip_fences_language_tagged():
+    """```python ... ``` fences (common from chat models) are stripped too."""
+    assert prompts.strip_fences("```python\nx = 1\n```\n") == "x = 1\n"
+
+
+def test_strip_fences_empty_inside():
+    assert prompts.strip_fences("```\n```") == ""
 
 
 # --- extract_json ---
@@ -91,6 +112,21 @@ def test_extract_json_with_prose_before_and_after():
 
 def test_extract_json_array():
     assert prompts.extract_json('[1, 2, {"k": "v"}]') == [1, 2, {"k": "v"}]
+
+
+def test_extract_json_array_with_leading_prose():
+    assert prompts.extract_json('here is the list:\n[1, 2, 3]\ndone') == [1, 2, 3]
+
+
+def test_extract_json_picks_first_object_when_array_also_present():
+    """When both { and [ appear, the FIRST opener wins (documented behavior)."""
+    txt = 'first {"a": 1} then [1, 2]'
+    assert prompts.extract_json(txt) == {"a": 1}
+
+
+def test_extract_json_empty_object_and_array():
+    assert prompts.extract_json("{}") == {}
+    assert prompts.extract_json("[]") == []
 
 
 def test_extract_json_nested_braces_in_string():

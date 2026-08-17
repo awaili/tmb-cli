@@ -95,8 +95,10 @@ def test_domain_guide_text_sql():
 def test_domain_guide_text_language_pick_for_multi():
     s = {"fm": {"domain_guide": ["domains/java.md", "domains/python.md", "domains/cpp.md"]}}
     py = skills.domain_guide_text(s, language="python")
+    # the language pick returns exactly the python guide file's contents (not a
+    # substring-absence check that would break if python.md ever mentions java)
+    assert py == (skills.REPO / "domains/python.md").read_text()
     assert "python" in py.lower()
-    assert "java" not in py.lower()
 
 
 def test_skill_languages_coerces_scalar():

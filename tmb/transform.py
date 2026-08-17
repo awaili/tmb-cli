@@ -12,6 +12,9 @@ LANG_BY_FILE = {
     "requirements.txt": "python", "pyproject.toml": "python", "setup.py": "python",
     "cmakelists.txt": "cpp", "meson.build": "cpp", "conanfile.txt": "cpp",
     "go.mod": "go",
+    "package.json": "javascript", "package-lock.json": "javascript",
+    "composer.json": "php", "gemfile": "ruby", "gemfile.lock": "ruby",
+    "packages.config": "csharp",
 }
 CFG_SUFFIX = (".yml", ".yaml", ".properties", ".env", ".conf", ".ini", ".toml")
 
@@ -24,8 +27,18 @@ def _lang_for(path):
         return "sql"
     if name.endswith(".py"):
         return "python"
-    if name.endswith((".java", ".kt")):
+    if name.endswith((".java", ".kt", ".kts", ".scala", ".sc")):
         return "java"
+    if name.endswith((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")):
+        return "javascript"
+    if name.endswith((".cs", ".csx", ".csproj", ".fsproj", ".vbproj", ".props", ".targets")):
+        return "csharp"
+    if name.endswith(".php"):
+        return "php"
+    if name.endswith(".rb"):
+        return "ruby"
+    if name.endswith(".go"):
+        return "go"
     if name.endswith((".cpp", ".cc", ".cxx", ".h", ".hpp")):
         return "cpp"
     if name.endswith(CFG_SUFFIX) or name in (".env",):
@@ -327,7 +340,7 @@ def _mark_risks_in_out(plan, out_root):
     }
     # collect risk points per file
     file_risks = {}
-    rx = _re.compile(r"([\w./-]+\.(?:sql|pks|pkb|trg|vw|func|java|kt|py|cpp|cc|cxx|h|hpp|yml|yaml|properties|env|xml))")
+    rx = _re.compile(r"([\w./-]+\.(?:sql|pks|pkb|trg|vw|func|java|kt|py|cpp|cc|cxx|hpp|h|yml|yaml|properties|env|xml))")
     for r in plan.get("risks", []):
         point = r.get("point", "") + " " + r.get("min_human_step", "")
         for m in rx.findall(point):

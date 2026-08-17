@@ -9,6 +9,15 @@ import os, sys, subprocess, shutil
 BUILDS = {
     "java": lambda root: shutil.which("mvn") and subprocess.run(["mvn", "-q", "-o", "compile"], cwd=root, capture_output=True, text=True),
     "python": lambda root: subprocess.run([sys.executable, "-m", "compileall", "-q", root], capture_output=True, text=True),
+    "go": lambda root: shutil.which("go") and subprocess.run(["go", "build", "./..."], cwd=root, capture_output=True, text=True),
+    "javascript": lambda root: shutil.which("npm") and subprocess.run(["npm", "--silent", "run", "--if-present", "build"], cwd=root, capture_output=True, text=True),
+    "csharp": lambda root: shutil.which("dotnet") and subprocess.run(["dotnet", "build", "--nologo"], cwd=root, capture_output=True, text=True),
+    "php": lambda root: shutil.which("php") and subprocess.run(
+        "for f in `find . -name '*.php' -not -path '*/.tmb/*' -not -path '*/.git/*'`; do php -l $f || exit 1; done",
+        shell=True, cwd=root, capture_output=True, text=True),
+    "ruby": lambda root: shutil.which("ruby") and subprocess.run(
+        "for f in `find . -name '*.rb' -not -path '*/.tmb/*' -not -path '*/.git/*'`; do ruby -c $f >/dev/null || exit 1; done",
+        shell=True, cwd=root, capture_output=True, text=True),
 }
 
 

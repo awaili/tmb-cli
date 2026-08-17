@@ -30,7 +30,8 @@ def test_env_overrides_file(cfg_isolated, monkeypatch):
 def test_corrupt_file_falls_back_to_defaults(cfg_isolated):
     cfg_isolated.write_text("{ not valid json !!!")
     cfg = config.load()
-    assert cfg["model"] == "glm-5.2:cloud"
+    # every default key is restored, not just model
+    assert cfg == dict(config.DEFAULTS)
 
 
 def test_save_roundtrip(cfg_isolated):
@@ -41,9 +42,14 @@ def test_save_roundtrip(cfg_isolated):
     assert config.load()["model"] == "saved-model"
 
 
-def test_save_creates_parent_dir(cfg_isolated):
+def test_save_creates_parent_dir(cfg_isolated, tmp_path, monkeypatch):
+    # point CONFIG_PATH at a file whose parent dirs do NOT exist yet, so
+    # save()'s mkdir(parents=True) is actually exercised (not a no-op).
+    nested = tmp_path / "nested" / "dirs" / "config.json"
+    monkeypatch.setattr(config, "CONFIG_PATH", nested)
     config.save({"endpoint": "x", "model": "m", "api_key": ""})
-    assert cfg_isolated.exists()
+    assert nested.exists()
+    assert json.loads(nested.read_text())["model"] == "m"
 
 
 def test_get_returns_value_or_none(cfg_isolated):
@@ -90,6 +96,7 @@ def test_apply_preset_preserves_api_key(cfg_isolated):
 def test_apply_preset_intl_endpoint(cfg_isolated):
     cfg = config.apply_preset("tokenhub-intl")
     assert cfg["endpoint"] == "https://tokenhub-intl.tencentcloudmaas.com/v1"
+    assert cfg["model"] == "glm-5.3"  # intl preset sets model too, not just endpoint
 
 
 def test_apply_preset_unknown_returns_none(cfg_isolated):
