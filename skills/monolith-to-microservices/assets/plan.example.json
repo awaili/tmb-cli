@@ -1,0 +1,37 @@
+{
+  "recipe": "monolith-to-microservices",
+  "target": "services on Tencent TKE (per-service build, contract, data)",
+  "scope": ["application"],
+  "strategy": "Split the monolith along bounded contexts (orders/billing/inventory): extract each into its own build+entrypoint, replace cross-boundary in-process calls with HTTP/gRPC, define contracts, assign one DB owner per table.",
+  "order": ["deps", "creates", "source", "tests"],
+  "services": [
+    { "name": "order-svc", "source_roots": ["src/main/java/com/x/orders"], "db_owner": "orders", "contracts": ["contracts/order-svc.openapi.yaml"], "depends_on": ["billing-svc", "inventory-svc"] },
+    { "name": "billing-svc", "source_roots": ["src/main/java/com/x/billing"], "db_owner": "billing", "contracts": ["contracts/billing-svc.openapi.yaml"], "depends_on": [] },
+    { "name": "inventory-svc", "source_roots": ["src/main/java/com/x/inventory"], "db_owner": "inventory", "contracts": ["contracts/inventory-svc.openapi.yaml"], "depends_on": [] }
+  ],
+  "build_changes": [
+    { "file": "services/order-svc/pom.xml", "change": "new service pom: spring-boot-starter-web + actuator; depends on common-lib", "rationale": "per-service build", "risk": "med" },
+    { "file": "services/billing-svc/pom.xml", "change": "new service pom: spring-boot-starter-web + actuator; depends on common-lib", "rationale": "per-service build", "risk": "med" },
+    { "file": "services/inventory-svc/pom.xml", "change": "new service pom: spring-boot-starter-web + actuator; depends on common-lib", "rationale": "per-service build", "risk": "med" },
+    { "file": "common-lib/pom.xml", "change": "shared library pom (jar) for DTOs/util used by all services", "rationale": "shared code module", "risk": "low" }
+  ],
+  "items": [
+    { "path": "services/order-svc/src/main/java/com/x/orders/OrderService.java", "language": "java", "obj_type": "file", "scope": "application", "level": "green", "change": "in-process billingService.charge(...) -> HTTP call to billing-svc /charge with timeout+retry+idempotency key; inventoryService.check(...) -> HTTP call to inventory-svc /check", "rationale": "in-process call -> network call", "risk": "med", "est_lines": 12, "depends_on": ["services/billing-svc/pom.xml", "contracts/billing-svc.openapi.yaml"], "notes": "" }
+  ],
+  "creates": [
+    { "path": "services/order-svc/pom.xml", "language": "xml", "kind": "service-module", "scope": "application", "level": "green", "change": "Spring Boot service pom: spring-boot-starter-web + actuator; artifact order-svc; depends on common-lib; java 21", "rationale": "per-service build", "risk": "med", "depends_on": ["common-lib/pom.xml"], "notes": "" },
+    { "path": "services/order-svc/src/main/java/com/x/orders/OrderApplication.java", "language": "java", "kind": "service-module", "scope": "application", "level": "green", "change": "@SpringBootApplication entrypoint for order-svc; component-scan com.x.orders", "rationale": "per-service entrypoint", "risk": "low", "depends_on": ["services/order-svc/pom.xml"], "notes": "" },
+    { "path": "services/billing-svc/pom.xml", "language": "xml", "kind": "service-module", "scope": "application", "level": "green", "change": "Spring Boot service pom for billing-svc; depends on common-lib", "rationale": "per-service build", "risk": "med", "depends_on": ["common-lib/pom.xml"], "notes": "" },
+    { "path": "services/billing-svc/src/main/java/com/x/billing/BillingApplication.java", "language": "java", "kind": "service-module", "scope": "application", "level": "green", "change": "@SpringBootApplication entrypoint for billing-svc", "rationale": "per-service entrypoint", "risk": "low", "depends_on": ["services/billing-svc/pom.xml"], "notes": "" },
+    { "path": "services/inventory-svc/pom.xml", "language": "xml", "kind": "service-module", "scope": "application", "level": "green", "change": "Spring Boot service pom for inventory-svc; depends on common-lib", "rationale": "per-service build", "risk": "med", "depends_on": ["common-lib/pom.xml"], "notes": "" },
+    { "path": "services/inventory-svc/src/main/java/com/x/inventory/InventoryApplication.java", "language": "java", "kind": "service-module", "scope": "application", "level": "green", "change": "@SpringBootApplication entrypoint for inventory-svc", "rationale": "per-service entrypoint", "risk": "low", "depends_on": ["services/inventory-svc/pom.xml"], "notes": "" },
+    { "path": "common-lib/pom.xml", "language": "xml", "kind": "shared-lib", "scope": "application", "level": "green", "change": "shared library pom (jar packaging) holding DTOs/util; depended on by each service (NOT a service, so imports into it are allowed)", "rationale": "shared code module", "risk": "low", "depends_on": [], "notes": "" },
+    { "path": "contracts/order-svc.openapi.yaml", "language": "yaml", "kind": "contract", "scope": "application", "level": "green", "change": "OpenAPI 3 for order-svc: POST /orders, GET /orders/{id}; schemas; auth; idempotency-key header", "rationale": "API contract", "risk": "low", "depends_on": [], "notes": "" },
+    { "path": "contracts/billing-svc.openapi.yaml", "language": "yaml", "kind": "contract", "scope": "application", "level": "green", "change": "OpenAPI 3 for billing-svc: POST /charge; idempotency-key header; schemas", "rationale": "API contract", "risk": "low", "depends_on": [], "notes": "" },
+    { "path": "contracts/inventory-svc.openapi.yaml", "language": "yaml", "kind": "contract", "scope": "application", "level": "green", "change": "OpenAPI 3 for inventory-svc: GET /inventory/{sku}; POST /reserve; schemas", "rationale": "API contract", "risk": "low", "depends_on": [], "notes": "" }
+  ],
+  "risks": [
+    { "severity": "high", "level": "red", "scope": "application", "point": "@Transactional spans orders+billing (createOrder + charge) — distributed 2PC not supported", "min_human_step": "redesign to saga/outbox: local order tx + outbox event -> billing async; tmb preserves + tmb-uncertain" }
+  ],
+  "heal": { "build": "mvn -q -f services/order-svc/pom.xml compile 2>/dev/null || true", "test": "true", "rounds": 2 }
+}

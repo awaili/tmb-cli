@@ -2,6 +2,8 @@
 
 A local CLI that calls an LLM to migrate **application code (Java / Python / C++ / Go / JavaScript / C# / PHP / Ruby)** and **SQL / stored procedures** onto **Tencent Cloud**: code → Tencent Cloud SDK + TencentDB, SQL → TDSQL for PostgreSQL (formerly TBase) / TDSQL-C / TencentDB for MySQL. Kotlin & Scala (JVM) migrate via the Java guide.
 
+It also handles **packaging & architecture**: `containerize-tencent` wraps an app (or each service) into a container + Tencent **TKE** manifests with **TCR** images (12-factor config externalization), and `monolith-to-microservices` decomposes a monolith into bounded-context services (HTTP/gRPC/CKafka between them, per-service data, API contracts). These are **additive** — they emit net-new `Dockerfile`/`docker-compose`/`k8s/*.yaml` and extracted service modules via the plan's `creates[]`.
+
 The engine speaks the OpenAI Chat Completions protocol (`/v1/chat/completions` + `Authorization: Bearer`), so it works against **any OpenAI-compatible gateway**. Two backends ship as presets:
 
 - **Tencent Cloud TokenHub** (`tmb config use tokenhub`) — Tencent's official OpenAI-compatible LLM platform (混元 / DeepSeek / Kimi / GLM / Qwen / MiniMax). Zero local setup; just an API Key. The recommended backend for most users.
@@ -11,10 +13,10 @@ The engine speaks the OpenAI Chat Completions protocol (`/v1/chat/completions` +
 
 ```
 tmb-cli/
-  prompts/      # shared engine — six phase prompts (00–06) + system prompt
-  domains/      # shared knowledge — source→target mapping tables (sql/java/python/cpp/go/javascript/csharp/php/ruby)
+  prompts/      # shared engine — phase prompts (00–06, +04b-create) + system prompt
+  domains/      # shared knowledge — source→target mapping tables (sql/java/python/cpp/go/javascript/csharp/php/ruby) + cross-cutting base guides (container.md, microservice.md)
   skills/       # recipe skills — one SKILL.md per migration recipe (the invocation unit)
-  tools/        # build tooling — gen_skills.py generates 11 of the 13 skills
+  tools/        # build tooling — gen_skills.py generates 11 of the 15 skills
   tmb/          # CLI code (engine: LLM client, phase orchestration, skill loader, inventory)
 ```
 
@@ -32,7 +34,7 @@ user    = prompts/0N-<phase>.md   with {{DOMAIN_GUIDE}} ← domains/<x>.md (from
                                        {{CHANGE_SPEC}} ← plan.json
 ```
 
-The CLI loads the skill's `domain_guide` frontmatter, injects the matching domain guide(s) per file language, and drives the four-phase loop producing the three deliverables (`overview.md`, `plan.json`+`plan.md`, `test-plan.md`) plus an execution `report.md` under `.tmb/out/<job>/`.
+The CLI loads the skill's `domain_guide` frontmatter (plus an optional `base_guide` always injected for cross-cutting skills), injects the matching domain guide(s) per file language, and drives the four-phase loop producing the three deliverables (`overview.md`, `plan.json`+`plan.md`, `test-plan.md`) plus an execution `report.md` under `.tmb/out/<job>/`. `plan.json` carries `build_changes` (deps/config/provision), `items` (per-file rewrites of **existing** source files), `creates` (net-new files for additive/structural skills), `risks`, and (for decomposition) `services`.
 
 ## Blue / Green / Red grading
 
@@ -107,8 +109,8 @@ tmb config  get|set|use <k> <v>         endpoint / model / api_key; `use <preset
 `--max-steps N`, `--build CMD`, `--test CMD`.
 
 A run produces, under `.tmb/out/<job>/` (or `-o`): `overview.md`, `plan.json` + `plan.md`,
-`test-plan.md`, `transform.json`, `report.md`, the migrated tree in `out/`, and (with
-`--agent`) `agent_transcript.json`.
+`test-plan.md`, `transform.json`, `report.md`, the migrated tree in `out/` (with net-new
+`creates[]` files for additive/structural skills), and (with `--agent`) `agent_transcript.json`.
 
 ## Harness (agentic) mode
 
@@ -145,39 +147,41 @@ so `tmb resume` rehydrates from the compacted state and continues.
 
 ## Safety
 
-## Safety
-
-- Default writes to `.tmb/out/<job>/out/` (a full mirror with transforms applied); `--apply` copies changed files back to source after backing up to `.tmb/backup/<ts>/`, prompting unless `--yes`. `tmb restore --job <ts>` rolls back.
+- Default writes to `.tmb/out/<job>/out/` (a full mirror with transforms applied; **additive skills also generate net-new `creates[]` files** there); `--apply` copies changed + created files back to source after backing up to `.tmb/backup/<ts>/`, prompting unless `--yes`. `tmb restore --job <ts>` rolls back.
 - In `--agent` mode, `write_file` writes only to `out/` (never source directly); `run_build` executes the given shell command in `out/` — review the command before running untrusted builds.
-- Residual source-SDK scan is a hard gate (the skill's `scripts/verify.py`): for code skills the output must contain zero `boto3`/`aws-sdk`/`oss2`/`aliyun-sdk`/`google-cloud`/`azure-sdk`/`oracle.jdbc`/`cx_Oracle`/`oracledb` references; for SQL skills it runs `sqlfluff`/`pglast`/`psql` checks. CLI exits 2 on gate failure.
+- Residual source-SDK scan is a hard gate (the skill's `scripts/verify.py`): for code skills the output must contain zero `boto3`/`aws-sdk`/`oss2`/`aliyun-sdk`/`google-cloud`/`azure-sdk`/`oracle.jdbc`/`cx_Oracle`/`oracledb` references; for SQL skills it runs `sqlfluff`/`pglast`/`psql` checks. `containerize-tencent` structurally gates a Dockerfile + `Deployment`+`Service` + TCR image + no literal secrets + liveness/readiness probes; `monolith-to-microservices` gates >=2 self-contained services with no in-process import across a boundary. CLI exits 2 on gate failure.
 - Red items preserved + `tmb-uncertain`; never force-converted.
 
 ## Adding a migration capability
 
-`mkdir skills/<new-id>/{references,scripts,assets}` + `SKILL.md` — no code change. See `skills/README.md`.
+`mkdir skills/<new-id>/{references,scripts,assets}` + `SKILL.md` — no code change. See `skills/README.md`. Additive/structural skills (net-new output files) use `creates[]` in the plan + a `base_guide`; the engine generates each `creates[]` file via `prompts/04b-create.md`.
 
 ## Test suite
 
 Two layers, both offline-friendly:
 
-- **Unit suite** (`test/unit/`, 132 tests, `pytest`) — fast and deterministic, no LLM needed.
+- **Unit suite** (`test/unit/`, 324 tests, `pytest`) — fast and deterministic, no LLM needed.
   Covers every engine module (`config`, `prompts`, `skills`, `inventory`, `fsutil`, `plan`,
   `transform`, `memory`, `agent`, `cli`) plus a threaded **fake OpenAI-compatible gateway**
   that drives the real `bin/tmb` binary through a full `run` — assess → plan → transform →
-  verify → report → restore — with canned per-phase replies. All LLM calls are mocked or
-  scripted; the only subprocesses are the CLI itself and the skills' `verify.py`.
-- **E2E harness** (`test/run_tests.py`) — 28 before-migration demo projects covering every
+  verify → report → restore — with canned per-phase replies. Includes `test_creates.py`
+  (the additive `creates[]` pipeline, `base_guide` injection, and the containerize /
+  microservice verify gates). All LLM calls are mocked or scripted; the only subprocesses
+  are the CLI itself and the skills' `verify.py`.
+- **E2E harness** (`test/run_tests.py`) — 30 before-migration demo projects covering every
   source cloud (AWS/Azure/GCP/Alibaba) × language (Java/Python/C++/Go/JS/C#/PHP/Ruby) and every
   SQL dialect (Oracle/T-SQL/MySQL), plus on-prem re-platforming demos (`onprem-py-app`
   MySQL/Redis/Kafka/ES/Celery/MinIO, `onprem-java-kafka` → CKafka, `onprem-py-mq`
-  RabbitMQ/MongoDB). The Go/JS/C#/PHP/Ruby demos (`*-aws-order`) are longer business-logic
-  files (order pipeline: S3 receipts, SQS events, Oracle persistence, tiered pricing).
-  Runs `tmb run` against the real gateway on each (concurrently) and asserts deliverables,
-  plan recipe, the verify gate, and source-marker-gone / target-marker-present in `out/`.
+  RabbitMQ/MongoDB), and the additive/structural pair (`java-springboot` → containerize-tencent,
+  `java-monolith` → monolith-to-microservices). The Go/JS/C#/PHP/Ruby demos (`*-aws-order`) are
+  longer business-logic files (order pipeline: S3 receipts, SQS events, Oracle persistence,
+  tiered pricing). Runs `tmb run` against the real gateway on each (concurrently) and asserts
+  deliverables, plan recipe, the verify gate, and source-marker-gone / target-marker-present
+  in `out/`.
 
 ```
-python3 -m pytest                      # 132/132 expected; no gateway required
-python3 test/run_tests.py              # 28/28 expected; set TMB_TEST_WORKERS=N to tune concurrency
+python3 -m pytest                      # 324/324 expected; no gateway required
+python3 test/run_tests.py              # 30/30 expected; set TMB_TEST_WORKERS=N to tune concurrency
 ```
 
 Run results (real gateway): **28/28 passed** — every demo's `out/` is free of source SDK/dialect

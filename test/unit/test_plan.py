@@ -52,6 +52,27 @@ def test_render_plan_md_empty_plan_ok():
         assert section not in md
 
 
+def test_render_plan_md_creates_and_services():
+    md = plan.render_plan_md({
+        "recipe": "containerize-tencent", "target": "TKE+TCR", "scope": ["application"],
+        "creates": [
+            {"kind": "containerfile", "path": "Dockerfile", "language": "dockerfile",
+             "change": "multi-stage maven", "risk": "low"},
+            {"kind": "k8s-manifest", "path": "k8s/deployment.yaml", "language": "yaml",
+             "change": "Deployment+Service", "risk": "med"},
+        ],
+        "services": [
+            {"name": "order-svc", "source_roots": ["src/main/java/com/x"],
+             "db_owner": "orders", "contracts": ["order-svc.openapi.yaml"],
+             "depends_on": ["billing-svc"]},
+        ],
+    })
+    assert "## Creates (net-new files)" in md
+    assert "Dockerfile" in md and "containerfile" in md
+    assert "## Services (decomposition)" in md
+    assert "order-svc" in md and "billing-svc" in md
+
+
 # --- plan.run with mocked LLM ---
 
 def test_plan_run_writes_deliverables(tmp_project, tmp_path, monkeypatch):

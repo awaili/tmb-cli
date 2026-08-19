@@ -328,6 +328,24 @@ def test_scan_all_marker_categories_fire(tmp_path):
         assert label in m, label
 
 
+def test_container_and_k8s_markers_detected(tmp_path):
+    """containerize/microservice-relevant markers fire: a Dockerfile and a k8s
+    manifest are surfaced in the inventory."""
+    p = tmp_path / "proj"
+    p.mkdir()
+    (p / "k8s").mkdir()
+    (p / "Dockerfile").write_text("FROM eclipse-temurin:21-jre\nCOPY app.jar /app.jar\n")
+    (p / "k8s" / "deployment.yaml").write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\n")
+    (p / "k8s" / "service.yaml").write_text("kind: Service\n")
+    res = inventory.scan(p)
+    m = res["markers"]
+    assert "Containerfile / Dockerfile" in m
+    assert "Kubernetes manifest" in m
+    # Dockerfile is captured as a manifest
+    assert "Dockerfile" in res["manifests"]
+
+
 # --- file_list_for_plan edge cases ---
 
 def test_file_list_for_plan_empty_languages_includes_everything(tmp_path):

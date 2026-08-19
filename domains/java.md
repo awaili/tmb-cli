@@ -165,7 +165,7 @@ For `onprem-to-tencent`, the data-plane client library usually stays the same �
 | log pipeline (Logstash/Kibana) | CLS / Tencent Cloud ES | config-level | shipper output → CLS |
 | Prometheus/Grafana | TMP + Grafana | config-level | remote write endpoint → TMP |
 | self-hosted SMS / mail relay | SMS / SES | switch gateway client → `tencentcloudapi.sms/ses` | SDK swap |
-| cron/Quartz scheduler | SCF timer / TKE CronJob | code unchanged | deployment-level note (keep scheduler code) |
+| cron/Quartz scheduler | SCF timer / TKE CronJob | code unchanged | multi-replica: ShedLock/leader election or TKE CronJob, else replicas:1 (see container.md stateless) |
 
 Connection retarget goes in `build_changes` on files that EXIST in the source tree, or as a `green` item on the source file that holds the literal — never on an invented config file.
 **Retargeting rule**: when replacing a self-hosted host, never keep it as a fallback default (`String host = System.getenv().getOrDefault("DB_HOST", "localhost")`) — the migration gate fails on any literal self-hosted endpoint. Use a placeholder (`<tencentdb-host>`) or require the env var.

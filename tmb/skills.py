@@ -71,15 +71,32 @@ def domain_guide_paths(skill):
     return [REPO / p for p in dg]
 
 
+def base_guide_paths(skill):
+    """A single always-on domain guide (frontmatter `base_guide`), prepended to
+    every injection regardless of file language. Used by cross-cutting skills
+    (containerize, microservice) whose knowledge is not keyed on source language.
+    Returns a list (0 or 1 entries)."""
+    bg = skill["fm"].get("base_guide")
+    if not bg:
+        return []
+    if isinstance(bg, list):
+        bg = bg[0] if bg else ""
+    return [REPO / bg] if bg else []
+
+
 def domain_guide_text(skill, language=None):
-    """Return domain-guide text. For multi-language code skills, if language is
-    given return just that guide; else concatenate all."""
+    """Return domain-guide text. The `base_guide` (if any) is always included
+    first. For multi-language code skills, if a language is given return just
+    that language's guide (+ base); if the language has no matching guide file
+    (e.g. a `Dockerfile`/`yaml` create) return only the base guide. With no
+    language, concatenate all domain guides (+ base)."""
+    base = base_guide_paths(skill)
     paths = domain_guide_paths(skill)
     if language and len(paths) > 1:
         want = REPO / f"domains/{language}.md"
-        if want.exists():
-            paths = [want]
-    return "\n\n".join(p.read_text() for p in paths if p.exists())
+        paths = [want] if want.exists() else []
+    all_paths = base + paths
+    return "\n\n".join(p.read_text() for p in all_paths if p.exists())
 
 
 def skill_languages(skill):

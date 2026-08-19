@@ -1,0 +1,29 @@
+{
+  "recipe": "containerize-tencent",
+  "target": "Tencent TKE (Kubernetes) + TCR (Container Registry)",
+  "scope": ["application"],
+  "strategy": "Externalize config to env (12-factor), then add a multi-stage Dockerfile + k8s manifests with TCR images, no literal secrets, health probes.",
+  "order": ["deps", "source", "creates", "tests"],
+  "services": [
+    { "name": "order-svc", "source_roots": ["src/main/java/com/x"], "db_owner": "orders",
+      "contracts": [], "depends_on": [] }
+  ],
+  "build_changes": [
+    { "file": "src/main/resources/application.yml", "change": "server.port -> ${PORT:8080}; spring.datasource.url -> ${DB_URL}; spring.datasource.password -> ${DB_PASS}; add COS region ${COS_REGION:ap-guangzhou}", "rationale": "12-factor config externalization", "risk": "low" },
+    { "file": ".env", "change": "add TENCENTCLOUD_SECRET_ID/TENCENTCLOUD_SECRET_KEY/COS_REGION/DB_URL/DB_PASS (as refs/placeholders, never real values)", "rationale": "runtime config + Tencent credentials", "risk": "low" }
+  ],
+  "items": [
+    { "path": "src/main/resources/application.yml", "language": "config", "obj_type": "embedded", "scope": "application", "level": "green", "change": "server.port -> ${PORT:8080}; datasource.url -> ${DB_URL}; password -> ${DB_PASS}; no hardcoded host/creds", "rationale": "12-factor externalization", "risk": "low", "est_lines": 4, "depends_on": [], "notes": "" }
+  ],
+  "creates": [
+    { "path": "Dockerfile", "language": "dockerfile", "kind": "containerfile", "scope": "application", "level": "green", "change": "Multi-stage: builder FROM maven:3.9-eclipse-temurin-21 runs mvn -q -o package -DskipTests; runtime FROM eclipse-temurin:21-jre COPY target/*.jar; ENTRYPOINT java -jar; EXPOSE 8080; HEALTHCHECK /actuator/health; USER 1000", "rationale": "containerize the Spring Boot service", "risk": "low", "depends_on": ["pom.xml"], "notes": "base image aligned to java.version 21" },
+    { "path": "docker-compose.yml", "language": "yaml", "kind": "compose", "scope": "application", "level": "green", "change": "services: app build context . ports ${PORT} env ${DB_URL} ${TENCENTCLOUD_SECRET_ID} ${TENCENTCLOUD_SECRET_KEY} from .env healthcheck /actuator/health", "rationale": "local multi-service compose", "risk": "low", "depends_on": ["Dockerfile"], "notes": "" },
+    { "path": "k8s/deployment.yaml", "language": "yaml", "kind": "k8s-manifest", "scope": "application", "level": "green", "change": "Deployment image ccr.ccs.tencentyun.com/ns/order-svc:1.0.0 replicas 2 env from Secret (DB_URL, SecretId, SecretKey) + literal PORT/COS_REGION liveness/readiness /actuator/health resources limits", "rationale": "TKE deployment", "risk": "med", "depends_on": ["Dockerfile"], "notes": "" },
+    { "path": "k8s/service.yaml", "language": "yaml", "kind": "k8s-manifest", "scope": "application", "level": "green", "change": "Service ClusterIP selector app=order-svc port 80 targetPort 8080", "rationale": "TKE service", "risk": "low", "depends_on": ["k8s/deployment.yaml"], "notes": "" },
+    { "path": "k8s/secret.yaml", "language": "yaml", "kind": "k8s-manifest", "scope": "application", "level": "green", "change": "Secret tencent-secret + order-svc-secret stringData empty (create out-of-band via kubectl create secret); never commit values", "rationale": "credential injection", "risk": "low", "depends_on": [], "notes": "values out-of-band" }
+  ],
+  "risks": [
+    { "severity": "med", "level": "red", "scope": "application", "point": "legacy batch daemon in BatchJob.java exposes no HTTP health endpoint", "min_human_step": "use a TCP probe or add a sidecar; tmb emits a tbd probe + tmb-uncertain" }
+  ],
+  "heal": { "build": "docker build -t tmb-verify:latest . 2>/dev/null || true", "test": "kubectl apply --dry-run=client -f k8s/ 2>/dev/null || true", "rounds": 2 }
+}

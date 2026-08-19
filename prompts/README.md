@@ -31,7 +31,8 @@ user    = one of 01–06, with {{DOMAIN_GUIDE}} / {{FACTS}} / {{...}} replaced b
 | 01-assess.md | Assess | overview.md (with blue/green/red compatibility grading) | Markdown |
 | 02-plan.md | Plan | plan.json | JSON only |
 | 03-testplan.md | Plan | test-plan.md | Markdown |
-| 04-transform.md | Transform | rewritten single file/object | file content only |
+| 04-transform.md | Transform | rewritten single file/object (existing source file) | file content only |
+| 04b-create.md | Transform | a net-new file generated from its `change` spec (Dockerfile / compose / k8s manifest / extracted service module / contract / shared lib / ConfigMap) | file content only |
 | 05-heal.md | self-heal | repaired full file | file content only |
 | 06-summary.md | Report | execution report (with blue/green/red counts) | Markdown |
 
@@ -41,14 +42,16 @@ user    = one of 01–06, with {{DOMAIN_GUIDE}} / {{FACTS}} / {{...}} replaced b
 
 `domains/{sql,java,python,cpp,go,javascript,csharp,php,ruby}.md` (top-level `../domains/`) — each contains: target, source→target mapping tables, Tencent Cloud SDK usage references, dependency/build changes, build/test commands, API-stability constraints, red-flag items. Injected into `{{DOMAIN_GUIDE}}` of plan/transform/testplan/heal. SQL is the primary domain; Kotlin/Scala (JVM) use the Java guide.
 
+Two **cross-cutting base guides** — `domains/container.md` (containerize onto TKE) and `domains/microservice.md` (decompose a monolith) — are injected **always** (skill frontmatter `base_guide`), regardless of file language, for the `containerize-tencent` and `monolith-to-microservices` skills.
+
 ## Skills (recipe units)
 
-The runnable invocation unit is a **skill** at `../skills/<id>/SKILL.md` — a thin manifest whose `domain_guide` frontmatter selects one of the domain guides above. The CLI loads a skill, injects its domain guide(s) (per-file language for code skills), and runs these engine prompts through the Assess → Plan → Transform → Heal → Report pipeline. Skills never duplicate engine or domain content. See `../skills/README.md` and `../README.md`.
+The runnable invocation unit is a **skill** at `../skills/<id>/SKILL.md` — a thin manifest whose `domain_guide` frontmatter selects one of the domain guides above (and an optional `base_guide` always injected for cross-cutting skills). The CLI loads a skill, injects its domain guide(s) (per-file language for code skills), and runs these engine prompts through the Assess → Plan → Transform → Heal → Report pipeline. Skills never duplicate engine or domain content. See `../skills/README.md` and `../README.md`.
 
 ## Blue / Green / Red grading (shared by assess/plan/summary; mirrors Tencent's migration-tool report)
 
 - 🔵 **Blue (fully compatible)**: runs as-is; no change required.
-- 🟢 **Green (auto-convertible)**: tmb can convert automatically; listed in plan `items[]`.
+- 🟢 **Green (auto-convertible)**: tmb can convert automatically; listed in plan `items[]` (existing source files) or `creates[]` (net-new files for additive/structural skills like containerize/microservice).
 - 🔴 **Red (incompatible / manual)**: cannot be safely auto-converted; listed in plan `risks[]`; during transform the original is preserved verbatim and marked `tmb-uncertain`.
 
 ## Output discipline (all phases)

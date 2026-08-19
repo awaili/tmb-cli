@@ -173,7 +173,7 @@ For `onprem-to-tencent`, the data-plane client library usually stays the same �
 | log pipeline (Filebeat/Logstash) | CLS | config-level | shipper output → CLS |
 | Prometheus/Grafana | TMP + Grafana | config-level | remote write endpoint → TMP |
 | self-hosted SMS / mail relay | SMS / SES | switch gateway client → `tencentcloud.sms/ses` | SDK swap |
-| cron / robfig/cron scheduler | SCF timer / TKE CronJob | code unchanged | deployment-level note (keep scheduler code) |
+| cron / robfig/cron scheduler | SCF timer / TKE CronJob | code unchanged | multi-replica: redsync leader election or TKE CronJob, else replicas:1 (see container.md stateless) |
 
 Connection retarget goes in `build_changes` on files that EXIST in the source tree, or as a `green` item on the source file that holds the literal — never on an invented config file.
 **Retargeting rule**: when replacing a self-hosted host, never keep it as a fallback default (`os.Getenv("DB_HOST", "localhost")` — note: Go's `os.Getenv` returns `""` on missing, so a literal `127.0.0.1` default in code must be removed) — the migration gate fails on any literal self-hosted endpoint. Use a placeholder (`<tencentdb-host>`) or require the env var (`os.Getenv("DB_HOST")` with no fallback).

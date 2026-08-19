@@ -58,6 +58,24 @@ def _global_conventions(plan, skill):
             "172.16-31.*) as code defaults, env fallbacks, or comments — the verify gate fails "
             "on any literal self-hosted endpoint. Use an explicit placeholder (e.g. "
             "<tencentdb-host>) or require the env var (os.environ[...]).")
+    if skill["id"] == "containerize-tencent":
+        lines.append(
+            "Container images MUST be published to Tencent TCR "
+            "(ccr.ccs.tencentyun.com/<ns>/<repo>:<tag> or a region TCR endpoint). "
+            "Credentials (SecretId/SecretKey, DB passwords, API keys) MUST be injected via "
+            "K8s Secret + env (valueFrom.secretKeyRef) or runtime env, NEVER hardcoded in a "
+            "Dockerfile or manifest — the verify gate fails on any literal secret. Add "
+            "livenessProbe/readinessProbe on the framework's health endpoint "
+            "(Spring Boot /actuator/health, FastAPI /health, Express /healthz, Go /healthz). "
+            "Externalize config to env (12-factor): server.port -> ${PORT:8080}, DB url -> ${DB_URL}.")
+    if skill["id"] == "monolith-to-microservices":
+        lines.append(
+            "Each declared service MUST be self-contained: own build file, own entrypoint, "
+            "own config. Services communicate over HTTP/gRPC (sync) or CKafka/CMQ (async), "
+            "NEVER via in-process imports across service boundaries — the verify gate fails "
+            "on any cross-service in-process import. Give each service its own DB/schema; a "
+            "shared mutable DB across services is a red flag (mark tmb-uncertain + preserve). "
+            "Put shared code in a common/shared library module, not a service.")
     for b in bc:
         lines.append(f"- {b.get('file','')}: {b.get('change','')}")
     return "\n".join(lines)
@@ -95,6 +113,28 @@ def _transform_file(rel, language, obj_type, level, change_spec, plan, skill,
     content, usage = llm.ask(prompts.system_prompt(), user, model=model, temperature=0.1)
     content = prompts.strip_fences(content)
     if not content.endswith("\n") and src_text.endswith("\n"):
+        content += "\n"
+    return content, usage
+
+
+def _create_file(rel, language, kind, change_spec, plan, skill, src_root, out_root,
+                 *, model=None):
+    """Generate a net-new file that does not exist in source (Dockerfile, compose,
+    k8s manifest, extracted service module, contract, shared lib, configmap).
+    Uses 04b-create.md (no FILE_CONTENT). If the file happens to already exist in
+    source, callers should use _transform_file instead."""
+    guide = sk_mod.domain_guide_text(skill, language=language)
+    tmpl = prompts.load_prompt("04b-create.md")
+    user = prompts.fill(tmpl,
+        DOMAIN_GUIDE=guide,
+        TARGET=skill["fm"].get("target", ""),
+        FILE_PATH=rel, LANGUAGE=language, KIND=kind,
+        CHANGE_SPEC=change_spec,
+        GLOBAL_CONVENTIONS=_global_conventions(plan, skill),
+    )
+    content, usage = llm.ask(prompts.system_prompt(), user, model=model, temperature=0.1)
+    content = prompts.strip_fences(content)
+    if content and not content.endswith("\n"):
         content += "\n"
     return content, usage
 
@@ -137,11 +177,42 @@ def run(path, skill, out_dir, plan, *, apply=False, heal_rounds=0,
                       "lang": it.get("language") or _lang_for(rel),
                       "obj": it.get("obj_type", "file"),
                       "level": it.get("level", "green"), "change": it.get("change", "")})
+    for c in plan.get("creates", []):
+        rel = c.get("path", "")
+        if not rel:
+            continue
+        units.append({"kind": "create", "rel": rel,
+                      "lang": c.get("language") or _lang_for(rel),
+                      "obj": c.get("kind", "create"),
+                      "level": "green", "change": c.get("change", "")})
 
     lock = threading.Lock()
 
     def handle(unit):
         rel, lang, level = unit["rel"], unit["lang"], unit["level"]
+        if unit["kind"] == "create":
+            if verbose:
+                print(f"[transform] create: {rel} ({lang}/{unit['obj']})")
+            # if the file already exists in source, refine it in place; else generate new
+            if (src_root / rel).exists():
+                out_text, usage = _transform_file(rel, lang, unit["obj"], "green",
+                                                  unit["change"], plan, skill,
+                                                  src_root, out_root, model=model)
+            else:
+                out_text, usage = _create_file(rel, lang, unit["obj"], unit["change"],
+                                               plan, skill, src_root, out_root, model=model)
+            if out_text is None:
+                return
+            with lock:
+                _acc(usage)
+                (out_root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (out_root / rel).write_text(out_text)
+                transformed_files.append(rel)
+                old = _read(rel, src_root) or ""
+                a, r = fsutil.diffstat(old, out_text)
+                changes.append({"path": rel, "language": lang, "level": "green",
+                                "plus": a, "minus": r, "healed": False, "heal_rounds": 0})
+            return
         if level == "blue":
             with lock:
                 changes.append({"path": rel, "language": lang, "level": "blue",

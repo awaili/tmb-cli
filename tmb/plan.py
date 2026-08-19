@@ -89,6 +89,26 @@ def render_plan_md(plan):
         for it in items:
             L.append(f"| {it.get('level','')} | `{it.get('path','')}` | {it.get('language','')} | {it.get('change','')} | {it.get('risk','')} |")
         L.append("")
+    creates = plan.get("creates", [])
+    if creates:
+        L.append("## Creates (net-new files)")
+        L.append("")
+        L.append("| kind | path | language | change | risk |")
+        L.append("|---|---|---|---|---|")
+        for c in creates:
+            L.append(f"| {c.get('kind','')} | `{c.get('path','')}` | {c.get('language','')} | {c.get('change','')} | {c.get('risk','')} |")
+        L.append("")
+    services = plan.get("services", [])
+    if services:
+        L.append("## Services (decomposition)")
+        L.append("")
+        L.append("| service | source roots | db owner | contracts | depends on |")
+        L.append("|---|---|---|---|---|")
+        for s in services:
+            roots = s.get("source_roots", s.get("roots", []))
+            L.append(f"| {s.get('name','')} | {', '.join(roots) if isinstance(roots, list) else roots} | "
+                     f"{s.get('db_owner','')} | {s.get('contracts','')} | {s.get('depends_on','')} |")
+        L.append("")
     risks = plan.get("risks", [])
     if risks:
         L.append("## Risks (red — manual)")

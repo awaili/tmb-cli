@@ -59,6 +59,7 @@ def cmd_skills_show(args):
     print(f"intensity:   {fm.get('intensity','')}")
     print(f"languages:   {fm.get('languages','')}")
     print(f"scope:       {fm.get('scope','')}")
+    print(f"base_guide:  {fm.get('base_guide','')}")
     print(f"domain_guide:{fm.get('domain_guide','')}")
     print(f"description: {fm.get('description','')}")
     return 0

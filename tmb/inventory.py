@@ -29,7 +29,9 @@ SKIP_SUFFIXES = (".min.js", ".min.css", ".pyc", ".class", ".o", ".so", ".a", ".e
 MANIFEST_NAMES = {"pom.xml", "build.gradle", "build.gradle.kts", "package.json",
                   "requirements.txt", "pyproject.toml", "setup.py", "cmakelists.txt",
                   "meson.build", "conanfile.txt", "go.mod", "cargo.toml",
-                  "composer.json", "gemfile", "gemfile.lock", "packages.config"}
+                  "composer.json", "gemfile", "gemfile.lock", "packages.config",
+                  "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+                  "docker-compose.dev.yml", "containerfile"}
 
 # marker patterns -> category label
 MARKERS = [
@@ -62,6 +64,9 @@ MARKERS = [
     ("Celery", re.compile(r"\bcelery\b|from celery import|Celery\(")),
     ("Solr", re.compile(r"\bsolrpy\b|\bsolrj\b|SolrClient|solr\.core")),
     ("ClickHouse", re.compile(r"clickhouse-driver|clickhouse-jdbc|clickhouse-cpp|clickhouse-client")),
+    ("Containerfile / Dockerfile", re.compile(r"^FROM\s+\S|\bDockerfile\b|\bcontainerfile\b", re.M)),
+    ("Kubernetes manifest", re.compile(
+        r"kind:\s*(Deployment|Service|ConfigMap|Secret|Ingress|StatefulSet|DaemonSet|Job|CronJob|HorizontalPodAutoscaler)\b", re.I)),
 ]
 
 # config / embedded-SQL-bearing files scanned in addition to code files

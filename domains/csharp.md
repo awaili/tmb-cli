@@ -147,7 +147,7 @@ For `onprem-to-tencent`, the data-plane client library usually stays the same �
 | self-hosted object store | COS | switch to `Tencent.QCloud.Cos.Sdk` | SDK swap + bucket/region |
 | MinIO / S3-compatible store | COS | switch `Minio` (MinIO .NET) → `Tencent.QCloud.Cos.Sdk` | SDK swap + bucket/region |
 | self-hosted Memcached | TencentDB for Redis | switch `Enyim.Caching` → `StackExchange.Redis` | cache API swap |
-| Hangfire/Quartz scheduler | SCF timer / TKE CronJob | code unchanged | deployment-level note |
+| Hangfire/Quartz scheduler | SCF timer / TKE CronJob | code unchanged | multi-replica: RedLock.net/DistributedLock leader or TKE CronJob, else replicas:1 (see container.md stateless) |
 
 Connection retarget goes in `build_changes` on files that EXIST in the source tree, or as a `green` item on the source file that holds the literal — never on an invented config file.
 **Retargeting rule**: never keep a self-hosted host as a fallback default (`var host = Environment.GetEnvironmentVariable("DB_HOST") ?? "localhost"`) — the gate fails on any literal self-hosted endpoint. Use a placeholder (`<tencentdb-host>`) or require the env var (no `?? "localhost"` fallback).

@@ -143,6 +143,17 @@ DEMOS = [
        tgt=[r"tencentcloud-sdk-ruby", r"\bpg\b", r"ap-[a-z]+"],
        api=["process_order", "compute_total", "check_inventory", "save_order",
             "upload_receipt", "publish_order_event", "consume_order_events"]),
+  # --- batch 5: containerize + microservice decomposition (additive / structural) ---
+  dict(name="java-springboot", skill="containerize-tencent", kind="code",
+       src=[],
+       tgt=[r"ccr\.ccs\.tencentyun\.com", r"FROM\s+maven"],
+       api=["getOrders"],
+       creates_min=3),   # Dockerfile + >=2 k8s manifests (verify gate checks Deployment+Service)
+  dict(name="java-monolith", skill="monolith-to-microservices", kind="code",
+       src=[],
+       tgt=[r"openapi|RestClient|RestTemplate|WebClient"],
+       api=["placeOrder", "charge", "check"],
+       creates_min=3),    # per-service build files + contracts (verify gate checks >=2 services, no cross-import)
 ]
 
 OV_SECTIONS = ["Project snapshot", "Compatibility grading", "Risk profile", "Migration recommendation"]
@@ -268,11 +279,18 @@ def run_one(demo):
             for rk in pj.get("risks", []):
                 if rk.get("level") != "red":
                     fails.append(f"risk not red: {rk.get('point','?')}")
-            if (demo["kind"] == "code" and demo["skill"] not in ("lang-modernize", "onprem-to-tencent")
+            if (demo["kind"] == "code" and demo["skill"] not in ("lang-modernize", "onprem-to-tencent",
+                                                                 "containerize-tencent",
+                                                                 "monolith-to-microservices")
                     and not pj.get("build_changes")):
                 fails.append("code skill: no build_changes (dep switch missing)")
-            if not pj.get("items") and not pj.get("risks"):
-                fails.append("plan has no items and no risks")
+            if not pj.get("items") and not pj.get("risks") and not pj.get("creates"):
+                fails.append("plan has no items, no risks, and no creates")
+            if demo.get("creates_min"):
+                n_creates = len(pj.get("creates", []))
+                info["creates"] = n_creates
+                if n_creates < demo["creates_min"]:
+                    fails.append(f"plan has {n_creates} creates[] (expected >={demo['creates_min']})")
         except Exception as e:
             fails.append(f"plan.json invalid: {e}")
 

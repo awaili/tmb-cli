@@ -25,7 +25,7 @@ Tencent Cloud managed services. Data-plane client libs usually stay the same -- 
 | Logstash / Kibana | CLS / Tencent Cloud ES | shipper output → CLS |
 | Prometheus / Grafana | TMP + Grafana | remote-write endpoint → TMP |
 | self-hosted SMS / mail relay | SMS / SES | switch gateway → tencentcloudapi.sms/ses |
-| cron / Quartz | SCF timer / TKE CronJob | deployment-level; keep scheduler code |
+| cron / Quartz | SCF timer / TKE CronJob | deployment-level; keep scheduler code, but multi-replica: add ShedLock/leader election or TKE CronJob, else replicas:1 (in-process scheduler fires on every replica — see container.md stateless) |
 
 Per-language client-lib names and the COS SDK swap code are in `../../domains/<lang>.md`.
 

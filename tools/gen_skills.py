@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the remaining 9 tmb skills in standard structure.
+"""Generate the remaining 11 tmb skills in standard structure.
 Uses string.Template ($var) to avoid JSON brace conflicts."""
 import os, string, json
 from pathlib import Path
