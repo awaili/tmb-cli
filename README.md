@@ -103,14 +103,84 @@ tmb restore [--job TS]                  restore source from a job's backup (--ap
 tmb config  get|set|use <k> <v>         endpoint / model / api_key; `use <preset>` switches backend (local | tokenhub | tokenhub-intl)
 ```
 
-`-r/--recipe` accepts a skill id (e.g. `oracle-to-tdsql-pg-ora`, `aws-sdk-to-tencent`).
-`transform`/`run` flags: `--apply` (write back to source, prompts unless `--yes`),
-`--heal-rounds N` (narrow self-heal), `--agent` (tool-use agentic fix loop),
-`--max-steps N`, `--build CMD`, `--test CMD`.
+`-r/--recipe` accepts a skill id (e.g. `oracle-to-tdsql-pg-ora`, `aws-sdk-to-tencent`,
+`containerize-tencent`, `monolith-to-microservices`). `transform`/`run` flags:
+`--apply` (write back to source, prompts unless `--yes`), `--yes` (skip that prompt),
+`--model` (override the gateway model for this run), `--heal-rounds N` (narrow self-heal),
+`--agent` (tool-use agentic fix loop), `--max-steps N`, `--build CMD`, `--test CMD`,
+`--jobs N` (per-file parallel transform), `--mem-threshold` / `--mem-keep` (agent memory
+compression).
 
 A run produces, under `.tmb/out/<job>/` (or `-o`): `overview.md`, `plan.json` + `plan.md`,
 `test-plan.md`, `transform.json`, `report.md`, the migrated tree in `out/` (with net-new
 `creates[]` files for additive/structural skills), and (with `--agent`) `agent_transcript.json`.
+
+### Containerize / decompose (additive & structural recipes)
+
+These recipes are invoked the same way, but their output differs: `out/` holds **net-new
+files** (the plan's `creates[]`) alongside any rewrites of existing source files.
+
+```
+# Containerize a service + emit TKE manifests (Dockerfile, docker-compose, k8s/*.yaml)
+tmb run ./my-svc -r containerize-tencent
+tmb plan  ./my-svc -r containerize-tencent        # just the plan; inspect creates[] first
+tmb transform ./my-svc --apply --yes              # write Dockerfile + k8s/ into source
+
+# Decompose a monolith (services[] map + per-service modules + contracts)
+tmb run ./monolith -r monolith-to-microservices
+
+# Pair them: split first, then containerize each extracted service
+tmb run ./monolith -r monolith-to-microservices --apply --yes
+tmb run ./monolith/services/order-svc -r containerize-tencent
+```
+
+For these recipes `--build` / `--test` validate the **new artifacts** (not mvn / sqlfluff):
+`--build "docker build -t verify ."` and `--test "kubectl apply --dry-run=client -f k8s/"`.
+The structural verify gate checks — containerize: `Dockerfile` present, k8s `Deployment` +
+`Service`, image → TCR, no literal secrets; microservice: ≥2 self-contained services, no
+in-process import across a service boundary.
+
+## What the engine sends the LLM
+
+Every LLM call is the shared system prompt (`prompts/00-system.md`) plus one phase user prompt
+with placeholders filled. The Transform phase has two user templates:
+
+- `04-transform.md` — rewrites an **existing** source file (`items[]`); carries `{{FILE_CONTENT}}`
+  (the original) and emits the rewritten file in place.
+- `04b-create.md` — generates a **net-new** file (`creates[]`, additive/structural skills); no
+  `{{FILE_CONTENT}}`, emits a brand-new file from `{{CHANGE_SPEC}}`.
+
+Per file, `{{DOMAIN_GUIDE}}` = the skill's `base_guide` (always, for cross-cutting skills) plus
+the matching `domains/<lang>.md`; for a `Dockerfile` / `yaml` create (no language guide) only the
+base guide is injected. `{{GLOBAL_CONVENTIONS}}` carries the skill's hard rules plus `build_changes`.
+
+`04b-create.md` filled for a `Dockerfile` (`containerize-tencent`, `kind: containerfile`):
+
+```
+File: Dockerfile   Language: dockerfile   Kind: containerfile
+CHANGE_SPEC: Multi-stage: builder FROM maven:3.9-eclipse-temurin-21 runs mvn -q -o package
+  -DskipTests; runtime FROM eclipse-temurin:21-jre COPY target/*.jar; ENTRYPOINT java -jar;
+  EXPOSE 8080; HEALTHCHECK /actuator/health; USER 1000
+GLOBAL_CONVENTIONS: images -> TCR (ccr.ccs.tencentyun.com/<ns>/<repo>:<tag>); credentials via
+  K8s Secret/env, never literal; liveness/readiness on /actuator/health; 12-factor
+  (server.port -> ${PORT:8080}, DB url -> ${DB_URL}); + build_changes list
+DOMAIN_GUIDE: domains/container.md (base only — no dockerfile language guide)
+```
+
+`04b-create.md` filled for an OpenAPI contract (`monolith-to-microservices`, `kind: contract`):
+
+```
+File: contracts/order-svc.openapi.yaml   Kind: contract
+CHANGE_SPEC: OpenAPI 3: POST /orders, GET /orders/{id}; schemas; auth; idempotency-key header
+GLOBAL_CONVENTIONS: each service self-contained (own build/entrypoint/config); no in-process
+  import across service boundaries; per-service DB/schema; shared code in common-lib
+DOMAIN_GUIDE: domains/microservice.md (base only)
+```
+
+By contrast, an `items[]` rewrite of an existing `OrderService.java` (in-process
+`billingService.charge(...)` -> HTTP to `billing-svc /charge`) goes through `04-transform.md`,
+which additionally injects `{{FILE_CONTENT}}` (the original file) so the model edits in place
+rather than generating from scratch.
 
 ## Harness (agentic) mode
 
