@@ -368,3 +368,105 @@ def test_microservice_verify_allows_shared_lib_import(tmp_path):
     (cd / "Money.java").write_text("package com.x.common;\npublic class Money {}\n")
     rc, out = _run_verify("monolith-to-microservices", tree)
     assert rc == 0, out
+
+
+# cross-service in-process import detection covers every supported language
+# (java+python already covered above); each case builds two services where
+# order-svc reaches into billing-svc's namespace/package/module in-process.
+
+@pytest.mark.parametrize("lang,files", [
+    ("go", {
+        "order-svc/go.mod": "module acme/order\n",
+        "order-svc/o.go": "package o\nimport \"acme/billing\"\n",
+        "billing-svc/go.mod": "module acme/billing\n",
+        "billing-svc/b.go": "package b\n",
+    }),
+    ("cs", {
+        "order-svc/order.csproj": "<Project/>",
+        "order-svc/O.cs": "using Acme.Billing;\nclass O {}\n",
+        "billing-svc/billing.csproj": "<Project/>",
+        "billing-svc/B.cs": "namespace Acme.Billing { class B {} }\n",
+    }),
+    ("php", {
+        "order-svc/composer.json": "{}",
+        "order-svc/o.php": "<?php namespace Acme\\Orders; use Acme\\Billing\\B; class O{} ?>\n",
+        "billing-svc/composer.json": "{}",
+        "billing-svc/b.php": "<?php namespace Acme\\Billing; class B{} ?>\n",
+    }),
+    ("js", {
+        "order-svc/package.json": '{"name":"order-svc"}',
+        "order-svc/o.js": "const b = require('billing-svc');\n",
+        "billing-svc/package.json": '{"name":"billing-svc"}',
+    }),
+    ("rb", {
+        "order-svc/Gemfile": "source 'https://rubygems.org'\n",
+        "order-svc/o.rb": "require_relative '../billing-svc/b'\n",
+        "billing-svc/Gemfile": "source 'https://rubygems.org'\n",
+        "billing-svc/b.rb": "x = 1\n",
+    }),
+    ("cpp", {
+        "order-svc/CMakeLists.txt": "cmake_minimum_required(VERSION 3.10)\n",
+        "order-svc/o.cpp": '#include "../billing-svc/x.h"\n',
+        "billing-svc/CMakeLists.txt": "cmake_minimum_required(VERSION 3.10)\n",
+        "billing-svc/x.h": "#pragma once\n",
+    }),
+])
+def test_microservice_verify_fails_cross_import_per_language(tmp_path, lang, files):
+    tree = tmp_path / "out"
+    for rel, content in files.items():
+        p = tree / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+    rc, out = _run_verify("monolith-to-microservices", tree)
+    assert rc != 0, (lang, out)
+    assert "cross-service in-process import" in out
+    # the hit is labeled with the language: "  order-svc -> billing-svc: <lang> ..."
+    assert f": {lang} " in out, (lang, out)
+
+
+@pytest.mark.parametrize("lang,files", [
+    ("go", {
+        "order-svc/go.mod": "module acme/order\n",
+        "order-svc/o.go": "package o\nimport \"net/http\"\n",
+        "billing-svc/go.mod": "module acme/billing\n",
+        "billing-svc/b.go": "package b\n",
+    }),
+    ("cs", {
+        "order-svc/order.csproj": "<Project/>",
+        "order-svc/O.cs": "using System.Net.Http;\nclass O {}\n",
+        "billing-svc/billing.csproj": "<Project/>",
+        "billing-svc/B.cs": "namespace Acme.Billing { class B {} }\n",
+    }),
+    ("php", {
+        "order-svc/composer.json": "{}",
+        "order-svc/o.php": "<?php namespace Acme\\Orders; $c = curl_init(); class O{} ?>\n",
+        "billing-svc/composer.json": "{}",
+        "billing-svc/b.php": "<?php namespace Acme\\Billing; class B{} ?>\n",
+    }),
+    ("js", {
+        "order-svc/package.json": '{"name":"order-svc"}',
+        "order-svc/o.js": "const http = require('http');\n",
+        "billing-svc/package.json": '{"name":"billing-svc"}',
+    }),
+    ("rb", {
+        "order-svc/Gemfile": "source 'https://rubygems.org'\n",
+        "order-svc/o.rb": "require 'net/http'\n",
+        "billing-svc/Gemfile": "source 'https://rubygems.org'\n",
+        "billing-svc/b.rb": "x = 1\n",
+    }),
+    ("cpp", {
+        "order-svc/CMakeLists.txt": "cmake_minimum_required(VERSION 3.10)\n",
+        "order-svc/o.cpp": '#include <vector>\n',
+        "billing-svc/CMakeLists.txt": "cmake_minimum_required(VERSION 3.10)\n",
+        "billing-svc/x.h": "#pragma once\n",
+    }),
+])
+def test_microservice_verify_passes_no_cross_import_per_language(tmp_path, lang, files):
+    """Two services that talk over HTTP/stdlib (no in-process cross import) pass."""
+    tree = tmp_path / "out"
+    for rel, content in files.items():
+        p = tree / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+    rc, out = _run_verify("monolith-to-microservices", tree)
+    assert rc == 0, (lang, out)

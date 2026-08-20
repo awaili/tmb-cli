@@ -32,7 +32,7 @@ Drive the four-phase engine in `../../prompts/` (assess → plan → transform �
 
 ## Verification
 
-Run `scripts/verify.py <output-dir>` — stdlib-only gate: detects each service as a subdirectory with its own build manifest (excluding `common`/`shared`/`lib`/`proto`/`contracts`); asserts >=2 services; **hard gate**: no in-process import across a declared service boundary (Java `import <other-service-package>.`, Python `import <other-service-module>`). Contract/healthcheck gaps are warnings only. Exit non-zero only on a cross-service in-process import (or <2 services, which means no decomposition happened).
+Run `scripts/verify.py <output-dir>` — stdlib-only gate: detects each service as a subdirectory with its own build manifest (excluding `common`/`shared`/`lib`/`proto`/`contracts`); asserts >=2 services; **hard gate**: no in-process import across a declared service boundary, for every supported language — Java (`import <other-svc-pkg>.`), Go (`import "<other-svc-module>/"`), C# (`using <other-svc-ns>.`), Python (`import <other-svc-module>`), PHP (`use <other-svc-ns>\…`), JS/TS (`require("<other-svc-pkg>")` / `import … from`), Ruby (`require "<other-svc>"` / `require_relative "../<other-svc>/"`), C++ (`#include "../<other-svc>/"`); relative `../<sibling>/` imports across services are flagged too. Imports into a `common`/`shared`/`lib` sibling are allowed (the shared library). Contract/healthcheck gaps are warnings only. Exit non-zero only on a cross-service in-process import (or <2 services, which means no decomposition happened).
 
 ## Resources
 
