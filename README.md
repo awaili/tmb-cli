@@ -222,6 +222,150 @@ so `tmb resume` rehydrates from the compacted state and continues.
 - Residual source-SDK scan is a hard gate (the skill's `scripts/verify.py`): for code skills the output must contain zero `boto3`/`aws-sdk`/`oss2`/`aliyun-sdk`/`google-cloud`/`azure-sdk`/`oracle.jdbc`/`cx_Oracle`/`oracledb` references; for SQL skills it runs `sqlfluff`/`pglast`/`psql` checks. `containerize-tencent` structurally gates a Dockerfile + `Deployment`+`Service` + TCR image + no literal secrets + liveness/readiness probes; `monolith-to-microservices` gates >=2 self-contained services with no in-process import across a boundary. CLI exits 2 on gate failure.
 - Red items preserved + `tmb-uncertain`; never force-converted.
 
+## Scenarios: which recipe do I use?
+
+Real "go-to-cloud" situations rarely match a recipe name verbatim. These worked examples show
+the starting code, the decision, and the exact commands. Each "before" snippet is a real fixture
+under `test/` — run the commands there to try them.
+
+### 1. AWS Python (S3 + SQS + DynamoDB) -> Tencent Cloud
+
+Before (`test/py-aws-multi/app.py`):
+```python
+import boto3
+s3  = boto3.client("s3",       region_name="us-east-1")
+sqs = boto3.client("sqs",      region_name="us-east-1")
+dyn = boto3.client("dynamodb", region_name="us-east-1")
+```
+Decision: source cloud = AWS, application code -> **`aws-sdk-to-tencent`**. S3 -> COS,
+SQS -> CKafka/CMQ, DynamoDB -> TencentDB. The DB is NoSQL, so no SQL-dialect migration is needed —
+one recipe covers it.
+```
+tmb run ./py-aws-multi -r aws-sdk-to-tencent
+# gate: residual boto3 = 0; build_changes drops boto3, adds tencentcloud-sdk-python + cos-sdk
+```
+
+### 2. AWS Java (S3) + Oracle DB -> Tencent Cloud  (composite — two recipes)
+
+Before (`test/java-aws-s3/.../S3Uploader.java`):
+```java
+static AmazonS3 s3 = AmazonS3ClientBuilder.standard().withRegion("us-east-1").build();
+Class.forName("oracle.jdbc.OracleDriver");
+DriverManager.getConnection("jdbc:oracle:thin:@dbhost:1521:ORCL", "u", "p");
+```
+Decision: the **app-code SDK swap** (S3 -> COS, JDBC retarget) is `aws-sdk-to-tencent`; but the
+**Oracle database** is a SQL migration, outside that recipe's scope. Simple embedded SQL is
+converted in-app by `aws-sdk-to-tencent` (via `domains/sql.md`); **stored procedures / packages
+must be migrated separately** with `oracle-to-tdsql-pg-ora` (TDSQL PG Oracle-compat mode) or
+`-pure` (strict PL/pgSQL). Lesson: when the DB isn't the same dialect, split into an app pass
+and a SQL pass.
+```
+tmb run ./java-aws-s3 -r aws-sdk-to-tencent      # app code + embedded SQL
+tmb run ./db        -r oracle-to-tdsql-pg-ora    # PL/SQL packages (if any)
+```
+
+### 3. On-prem middleware Python app -> Tencent managed services
+
+Before (`test/onprem-py-app/app.py`):
+```python
+DB_URL = "mysql+pymysql://app:secret@127.0.0.1:3306/orders"
+r = redis.Redis(host="localhost", port=6379, db=0)
+producer = KafkaProducer(bootstrap_servers="localhost:9092")
+es = Elasticsearch(["http://localhost:9200"])
+minio_client = Minio("localhost:9000", access_key="miniokey", secret_key="miniosecret")
+celery_app = Celery("worker", broker="redis://localhost:6379/1", backend="redis://localhost:6379/2")
+```
+Decision: self-hosted middleware -> managed -> **`onprem-to-tencent`**. MySQL -> TencentDB for
+MySQL, Redis -> TencentDB for Redis, Kafka -> CKafka, ES -> Tencent Cloud ES, MinIO -> COS, Celery
+kept (broker -> Redis/CKafka). Most data-plane libs stay; connection configs retarget; MinIO -> COS
+is an SDK swap.
+```
+tmb run ./onprem-py-app -r onprem-to-tencent
+# gate: no literal self-hosted endpoint (127.0.0.1 / localhost); build_changes retarget configs
+```
+
+### 4. Oracle PL/SQL package -> TDSQL for PostgreSQL  (pick the variant)
+
+Before (`test/sql-oracle-pkg/pkg_billing.pkb`) — a PL/SQL package body (procedures, cursors,
+exceptions, possibly `UTL_FILE`).
+Decision — three variants by target:
+- TDSQL PG **Oracle-compatibility mode** (`SQL MODE 'oracle'`) -> **`oracle-to-tdsql-pg-ora`**
+  (light: most PL/SQL stays blue/green).
+- **Pure PG / community PG** -> **`oracle-to-tdsql-pg-pure`** (strict PL/pgSQL mapping; greener/redder).
+- **TDSQL-C** (cloud-native PG) -> **`oracle-to-tdsql-c`**.
+`UTL_FILE` file-write and other non-portable bits -> red, preserved + `tmb-uncertain`.
+```
+tmb run ./db -r oracle-to-tdsql-pg-ora
+# gate: sqlfluff --dialect postgres + pglast parse
+```
+
+### 5. Spring Boot service on a VM -> container on TKE
+
+Before (`test/java-springboot/.../application.yml`):
+```yaml
+server:
+  port: 8080
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/orders
+    password: changeme
+```
+Decision: this is **packaging**, not an SDK migration -> **`containerize-tencent`**. It emits
+**brand-new** `creates[]` files (multi-stage `Dockerfile`, `k8s/deployment.yaml` + `service.yaml`,
+`Secret`) and externalizes config (`build_changes`/`items`: `port -> ${PORT:8080}`,
+`url -> ${DB_URL}`, `password -> ${DB_PASS}`); image -> TCR; probes hit `/actuator/health`.
+```
+tmb run ./java-springboot -r containerize-tencent \
+  --build "docker build -t v ." --test "kubectl apply --dry-run=client -f k8s/"
+# out/ gains Dockerfile + k8s/ that did not exist in source
+```
+
+### 6. Monolith -> microservices, then containerize each
+
+Before (`test/java-monolith/.../OrderService.java`):
+```java
+private final BillingService billingService = new BillingService();
+private final InventoryService inventoryService = new InventoryService();
+public String placeOrder(String order) {
+    inventoryService.check(order);
+    billingService.charge(order);
+    return "ok";
+}
+```
+Decision: structural refactor -> **`monolith-to-microservices`** (split along orders/billing/
+inventory bounded contexts). `creates[]`: per-service pom + entrypoint, OpenAPI contracts,
+common-lib; `items[]`: `billingService.charge(...)` -> HTTP to `billing-svc /charge` (timeout/
+retry/idempotency); `services[]` is the decomposition map. A cross-context `@Transactional` ->
+red (saga/outbox). Then containerize each service.
+```
+tmb run ./java-monolith -r monolith-to-microservices --apply --yes
+tmb run ./java-monolith/services/order-svc -r containerize-tencent
+```
+
+### 7. Composite: Java 8 on AWS VM -> Java 21 + Tencent SDK + TKE container
+
+A stack needing three passes, each consuming the previous output:
+1. **`lang-modernize`** — javax -> jakarta, Java 8 -> 21.
+2. **`aws-sdk-to-tencent`** — AWS SDK -> Tencent Cloud SDK + TencentDB.
+3. **`containerize-tencent`** — package as a container on TKE.
+```
+tmb run ./app -r lang-modernize        --apply --yes   # 1. language
+tmb run ./app -r aws-sdk-to-tencent    --apply --yes   # 2. cloud (reads step-1 source)
+tmb run ./app -r containerize-tencent  --apply --yes   # 3. package
+```
+
+### Quick recipe picker
+
+| Your situation | Recipe |
+|---|---|
+| app code on AWS / Azure / GCP / Alibaba SDKs | `aws-sdk-to-tencent` / `azure-…` / `gcp-…` / `aliyun-…` |
+| self-hosted MySQL / Redis / Kafka / ES / MinIO / MQ | `onprem-to-tencent` |
+| Oracle / SQL Server / MySQL stored procs | `oracle-to-tdsql-pg-ora\| -pure\| -c` / `sqlserver-to-tdsql-pg` / `mysql-to-tdsql-pg\| -tencentdb-mysql` |
+| same dialect, modernize SQL | `sql-modernize-tencent` |
+| language version upgrade (no cloud) | `lang-modernize` |
+| package as a container on TKE | `containerize-tencent` |
+| split a monolith into services | `monolith-to-microservices` |
+
 ## Adding a migration capability
 
 `mkdir skills/<new-id>/{references,scripts,assets}` + `SKILL.md` — no code change. See `skills/README.md`. Additive/structural skills (net-new output files) use `creates[]` in the plan + a `base_guide`; the engine generates each `creates[]` file via `prompts/04b-create.md`.
