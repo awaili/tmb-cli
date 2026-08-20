@@ -4,7 +4,7 @@ description: This skill should be used when the user asks to "migrate Oracle to 
 version: 0.1.0
 recipe: oracle-to-tdsql-pg-pure
 target: TDSQL for PostgreSQL (PostgreSQL mode) / community PostgreSQL
-domain_guide: ../../domains/sql.md
+domain_guide: domains/sql.md
 scope: [object, application]
 intensity: heavy
 languages: [sql]

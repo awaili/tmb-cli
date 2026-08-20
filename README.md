@@ -374,7 +374,7 @@ tmb run ./app -r containerize-tencent  --apply --yes   # 3. package
 
 Two layers, both offline-friendly:
 
-- **Unit suite** (`test/unit/`, 324 tests, `pytest`) — fast and deterministic, no LLM needed.
+- **Unit suite** (`test/unit/`, 325 tests, `pytest`) — fast and deterministic, no LLM needed.
   Covers every engine module (`config`, `prompts`, `skills`, `inventory`, `fsutil`, `plan`,
   `transform`, `memory`, `agent`, `cli`) plus a threaded **fake OpenAI-compatible gateway**
   that drives the real `bin/tmb` binary through a full `run` — assess → plan → transform →
@@ -394,7 +394,7 @@ Two layers, both offline-friendly:
   in `out/`.
 
 ```
-python3 -m pytest                      # 324/324 expected; no gateway required
+python3 -m pytest                      # 325/325 expected; no gateway required
 python3 test/run_tests.py              # 30/30 expected; set TMB_TEST_WORKERS=N to tune concurrency
 ```
 
